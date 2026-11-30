@@ -32,10 +32,7 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
   });
 
   it('消息扇出到匹配端点并创建 attempt', async () => {
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: { id: 'u1' } }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: { id: 'u1' } });
     expect(result.endpoints).to.equal(1);
     const attempts = await fastify.webhook.models.attempt.findAll({
       where: { messageId: result.id }
@@ -45,18 +42,15 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
   });
 
   it('事件类型不匹配的端点不投递', async () => {
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.login', payload: {} }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.login', payload: {} });
     expect(result.endpoints).to.equal(0);
+    expect(result.status).to.equal('aborted');
+    const message = await fastify.webhook.models.message.findByPk(result.id);
+    expect(message.status).to.equal('aborted');
   });
 
   it('投递成功后 attempt 与 message 状态更新', async () => {
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: { id: 'u1' } }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: { id: 'u1' } });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     const dispatchResult = await fastify.webhook.services.delivery.dispatch('tenant_test', attempts[0].id);
     expect(dispatchResult.success).to.equal(true);
@@ -69,10 +63,7 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
   });
 
   it('出站请求携带标准签名头', async () => {
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: { id: 'u1' } }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: { id: 'u1' } });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     const msg = await fastify.webhook.models.message.findByPk(result.id);
     const ep = await fastify.webhook.models.endpoint.findByPk(endpoint.id);
@@ -90,14 +81,13 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
     endpoint = await fastify.webhook.services.endpoint.create(
       { tenantId: 'tenant_test' },
       {
-        applicationId: String(app.id), name: '失败端点', url: 'https://example.com/hook',
+        applicationId: String(app.id),
+        name: '失败端点',
+        url: 'https://example.com/hook',
         secret: 'whsec_' + Buffer.from('secret').toString('base64')
       }
     );
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: {} }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: {} });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     const dispatchResult = await fastify.webhook.services.delivery.dispatch('tenant_test', attempts[0].id);
     expect(dispatchResult.success).to.equal(false);
@@ -110,28 +100,16 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
 
   it('幂等键在 12 小时内返回同一结果', async () => {
     const payload = { applicationId: String(app.id), type: 'user.signup', payload: { id: 'idem' } };
-    const first = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' }, payload, { idempotencyKey: 'key-123', idempotencyEndpoint: 'message.create' }
-    );
-    const second = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' }, payload, { idempotencyKey: 'key-123', idempotencyEndpoint: 'message.create' }
-    );
+    const first = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, payload, { idempotencyKey: 'key-123', idempotencyEndpoint: 'message.create' });
+    const second = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, payload, { idempotencyKey: 'key-123', idempotencyEndpoint: 'message.create' });
     expect(second.id).to.equal(first.id);
     expect(second.idempotent).to.equal(true);
   });
 
   it('不同内容复用同一幂等键被拒绝', async () => {
-    await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: { id: 'a' } },
-      { idempotencyKey: 'key-456', idempotencyEndpoint: 'message.create' }
-    );
+    await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: { id: 'a' } }, { idempotencyKey: 'key-456', idempotencyEndpoint: 'message.create' });
     try {
-      await fastify.webhook.services.message.create(
-        { tenantId: 'tenant_test' },
-        { applicationId: String(app.id), type: 'user.signup', payload: { id: 'b' } },
-        { idempotencyKey: 'key-456', idempotencyEndpoint: 'message.create' }
-      );
+      await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: { id: 'b' } }, { idempotencyKey: 'key-456', idempotencyEndpoint: 'message.create' });
       expect.fail('应该抛出错误');
     } catch (error) {
       expect(error.message).to.include('不同的请求内容');
@@ -147,10 +125,7 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
         code: "function handler(webhook) { webhook.url = 'http://127.0.0.1/evil'; return webhook; }"
       }
     );
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: {} }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: {} });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     const dispatchResult = await fastify.webhook.services.delivery.dispatch('tenant_test', attempts[0].id);
     expect(dispatchResult.success).to.equal(false);
@@ -160,10 +135,7 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
   });
 
   it('多实例抢占：已 sending 的 attempt 不会被二次 dispatch', async () => {
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: {} }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: {} });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     await attempts[0].update({ status: 'sending' });
     const dispatchResult = await fastify.webhook.services.delivery.dispatch('tenant_test', attempts[0].id);
@@ -191,10 +163,7 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
         secret: 'whsec_' + Buffer.from('s').toString('base64')
       }
     );
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: { n: 1 } }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: { n: 1 } });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     await attempts[0].update({ nextAttemptAt: new Date(Date.now() - 1000) });
 
@@ -218,16 +187,10 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
     expect(calls).to.equal(1);
 
     // 双路并行 dispatch：只有一方出站
-    const result2 = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: { n: 2 } }
-    );
+    const result2 = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: { n: 2 } });
     const attempts2 = await fastify.webhook.models.attempt.findAll({ where: { messageId: result2.id } });
     calls = 0;
-    const [a, b] = await Promise.all([
-      fastify.webhook.services.delivery.dispatch('tenant_test', attempts2[0].id),
-      fastify.webhook.services.delivery.dispatch('tenant_test', attempts2[0].id)
-    ]);
+    const [a, b] = await Promise.all([fastify.webhook.services.delivery.dispatch('tenant_test', attempts2[0].id), fastify.webhook.services.delivery.dispatch('tenant_test', attempts2[0].id)]);
     expect([a, b].filter(item => item.success)).to.have.length(1);
     expect([a, b].filter(item => item.skipped)).to.have.length(1);
     expect(calls).to.equal(1);
@@ -262,10 +225,7 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
         }
       }
     );
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: { id: 'u1' } }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: { id: 'u1' } });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     const dispatchResult = await fastify.webhook.services.delivery.dispatch('tenant_test', attempts[0].id);
     expect(dispatchResult.success).to.equal(true);
@@ -293,10 +253,7 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
         secret: 'whsec_' + Buffer.from('secret').toString('base64')
       }
     );
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: {} }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: {} });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     await attempts[0].update({
       status: 'sending',
@@ -337,10 +294,7 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
         }
       }
     );
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: {} }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: {} });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     const dispatchResult = await fastify.webhook.services.delivery.dispatch('tenant_test', attempts[0].id);
     expect(dispatchResult.success).to.equal(true);
@@ -362,10 +316,7 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
         options: { outboundAuth: { type: 'kne-oidc', resource: 'https://example.com/api' } }
       }
     );
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: {} }
-    );
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: {} });
     const attempts = await fastify.webhook.models.attempt.findAll({
       where: { messageId: result.id, endpointId: endpoint.id }
     });
@@ -399,14 +350,8 @@ describe('核心链路：发送 → 扇出 → 投递', () => {
       httpClient: { inject: async () => ({ statusCode: 500, headers: { 'webhook-delivery': 'abort-message' }, body: '' }) }
     });
     app = await fastify.webhook.services.application.create({ tenantId: 'tenant_test' }, { name: 'abort应用', uid: 'abort_app' });
-    endpoint = await fastify.webhook.services.endpoint.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), name: 'abort端点', url: 'https://example.com/hook', secret: 'whsec_' + Buffer.from('s').toString('base64') }
-    );
-    const result = await fastify.webhook.services.message.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), type: 'user.signup', payload: {} }
-    );
+    endpoint = await fastify.webhook.services.endpoint.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), name: 'abort端点', url: 'https://example.com/hook', secret: 'whsec_' + Buffer.from('s').toString('base64') });
+    const result = await fastify.webhook.services.message.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), type: 'user.signup', payload: {} });
     const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: result.id } });
     const dispatchResult = await fastify.webhook.services.delivery.dispatch('tenant_test', attempts[0].id);
     expect(dispatchResult.aborted).to.equal(true);

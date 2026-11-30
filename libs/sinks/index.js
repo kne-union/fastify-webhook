@@ -13,9 +13,7 @@ const formatEvents = (events, format = 'jsonl') => {
   if (format === 'json') {
     return JSON.stringify(events.map(item => ({ eventType: item.eventType, payload: item.payload })));
   }
-  return events
-    .map(item => JSON.stringify({ eventType: item.eventType, payload: item.payload }))
-    .join('\n');
+  return events.map(item => JSON.stringify({ eventType: item.eventType, payload: item.payload })).join('\n');
 };
 
 const httpSink = async (context, events, config) => {

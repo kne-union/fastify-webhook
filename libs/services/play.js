@@ -58,9 +58,7 @@ module.exports = fp(async (fastify, options) => {
     if (config.history.length > 500) {
       config.history.length = 500;
     }
-    const responseHeaders = config.signingSecret
-      ? signHeaders({ id: `play_${historyItem.id}`, rawBody, secret: config.signingSecret })
-      : {};
+    const responseHeaders = config.signingSecret ? signHeaders({ id: `play_${historyItem.id}`, rawBody, secret: config.signingSecret }) : {};
     reply.code(statusCode);
     return {
       status: statusCode,

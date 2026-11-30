@@ -13,14 +13,20 @@ const buildApp = async (overrides = {}) => {
     fastify.sequelize.syncPromise = Promise.resolve();
   }
 
-  await fastify.register(require('../../index'), Object.assign({
-    prefix: '/api/v1/webhook',
-    publicPrefix: '/api/v1/webhook',
-    tenantId: 'tenant_test',
-    schedulerInterval: 0,
-    retentionInterval: 0,
-    autoload: false
-  }, overrides));
+  await fastify.register(
+    require('../../index'),
+    Object.assign(
+      {
+        prefix: '/api/v1/webhook',
+        publicPrefix: '/api/v1/webhook',
+        tenantId: 'tenant_test',
+        schedulerInterval: 0,
+        retentionInterval: 0,
+        autoload: false
+      },
+      overrides
+    )
+  );
 
   await fastify.ready();
   // 内存 SQLite 需要显式建表

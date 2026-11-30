@@ -256,6 +256,144 @@ describe('覆盖率补齐：Sink / Polling / Ingest / MCP / Retention', () => {
       const attempts = await fastify.webhook.models.attempt.findAll({ where: { endpointId: endpoint.id } });
       expect(attempts.every(item => item.status === 'success')).to.equal(true);
     });
+
+    it('真实建消息就会为 polling 端点生成待消费记录，调度器不投递，commit 后消息成功', async () => {
+      const app = await fastify.webhook.services.application.create(auth, { name: 'poll e2e', uid: 'poll_e2e' });
+      const ep = await fastify.webhook.services.endpoint.create(auth, {
+        applicationId: String(app.id),
+        name: 'poll e2e ep',
+        kind: 'polling',
+        url: 'https://example.com/poll'
+      });
+      const message = await fastify.webhook.services.message.create(auth, {
+        applicationId: String(app.id),
+        type: 'poll.e2e',
+        payload: { n: 1 }
+      });
+
+      const created = await fastify.webhook.models.attempt.findAll({ where: { endpointId: ep.id } });
+      expect(created).to.have.length(1);
+      expect(created[0].status).to.equal('pending');
+
+      // 调度器不能把 polling 的待消费记录当成到期投递拉走
+      const run = await fastify.webhook.services.delivery.runDue(200);
+      expect(run.results.some(item => item.reason === 'polling-wait')).to.equal(false);
+      expect(run.results.some(item => String(item.attemptId) === String(created[0].id))).to.equal(false);
+      expect((await fastify.webhook.models.attempt.findByPk(created[0].id)).status).to.equal('pending');
+
+      // 消费者能拉到，commit 后 attempt 与消息都收敛为成功
+      const cred = await fastify.webhook.services.polling.createCredentials(auth, ep.id);
+      const token = cred.url.split('/').pop();
+      const consumed = await fastify.webhook.services.polling.consume({ token, apiKey: cred.apiKey, consumerId: 'e2e-consumer' });
+      expect(consumed.messages).to.have.length(1);
+      await fastify.webhook.services.polling.commit({ token, apiKey: cred.apiKey, consumerId: 'e2e-consumer', offset: consumed.nextOffset });
+
+      expect((await fastify.webhook.models.attempt.findByPk(created[0].id)).status).to.equal('success');
+      expect((await fastify.webhook.models.message.findByPk(message.id)).status).to.equal('success');
+    });
+
+    it('一批 commit 跨多条消息时逐条收敛，不会只更新首条', async () => {
+      const app = await fastify.webhook.services.application.create(auth, { name: 'poll batch', uid: 'poll_batch' });
+      const ep = await fastify.webhook.services.endpoint.create(auth, {
+        applicationId: String(app.id),
+        name: 'poll batch ep',
+        kind: 'polling',
+        url: 'https://example.com/poll'
+      });
+      const messages = [];
+      for (let i = 0; i < 3; i += 1) {
+        messages.push(await fastify.webhook.services.message.create(auth, { applicationId: String(app.id), type: 'poll.batch', payload: { i } }));
+      }
+
+      const cred = await fastify.webhook.services.polling.createCredentials(auth, ep.id);
+      const token = cred.url.split('/').pop();
+      const consumed = await fastify.webhook.services.polling.consume({ token, apiKey: cred.apiKey, consumerId: 'batch-consumer' });
+      expect(consumed.messages).to.have.length(3);
+      await fastify.webhook.services.polling.commit({
+        token,
+        apiKey: cred.apiKey,
+        consumerId: 'batch-consumer',
+        offset: consumed.nextOffset
+      });
+
+      for (const message of messages) {
+        expect((await fastify.webhook.models.message.findByPk(message.id)).status).to.equal('success');
+      }
+    });
+
+    it('polling 凭证只能签发给本租户的 polling 端点', async () => {
+      const app = await fastify.webhook.services.application.create(auth, { name: 'poll guard', uid: 'poll_guard' });
+      const pollingEp = await fastify.webhook.services.endpoint.create(auth, {
+        applicationId: String(app.id),
+        name: 'poll guard ep',
+        kind: 'polling',
+        url: 'https://example.com/poll'
+      });
+      const httpEp = await fastify.webhook.services.endpoint.create(auth, {
+        applicationId: String(app.id),
+        name: 'poll guard http',
+        url: 'https://example.com/http'
+      });
+
+      let crossError;
+      try {
+        await fastify.webhook.services.polling.createCredentials({ tenantId: 'other_tenant' }, pollingEp.id);
+      } catch (error) {
+        crossError = error;
+      }
+      expect(crossError).to.exist;
+
+      let kindError;
+      try {
+        await fastify.webhook.services.polling.createCredentials(auth, httpEp.id);
+      } catch (error) {
+        kindError = error;
+      }
+      expect(kindError).to.exist;
+
+      const ok = await fastify.webhook.services.polling.createCredentials(auth, pollingEp.id);
+      expect(ok.apiKey).to.be.a('string');
+    });
+
+    it('对 polling 记录 resend 会重新入队（已提交的记录能被再次消费）', async () => {
+      const app = await fastify.webhook.services.application.create(auth, { name: 'poll resend', uid: 'poll_resend' });
+      const ep = await fastify.webhook.services.endpoint.create(auth, {
+        applicationId: String(app.id),
+        name: 'poll resend ep',
+        kind: 'polling',
+        url: 'https://example.com/poll'
+      });
+      const message = await fastify.webhook.services.message.create(auth, {
+        applicationId: String(app.id),
+        type: 'poll.resend',
+        payload: { n: 1 }
+      });
+
+      const cred = await fastify.webhook.services.polling.createCredentials(auth, ep.id);
+      const token = cred.url.split('/').pop();
+      const first = await fastify.webhook.services.polling.consume({ token, apiKey: cred.apiKey, consumerId: 'resend-consumer' });
+      expect(first.messages).to.have.length(1);
+      await fastify.webhook.services.polling.commit({
+        token,
+        apiKey: cred.apiKey,
+        consumerId: 'resend-consumer',
+        offset: first.nextOffset
+      });
+      expect((await fastify.webhook.models.message.findByPk(message.id)).status).to.equal('success');
+
+      const originalId = first.messages[0].attemptId;
+      const resent = await fastify.webhook.services.attempt.resend(auth, { id: originalId });
+      // 已提交的记录 id 小于 consumer offset，必须生成新记录才拉得到
+      expect(String(resent.id)).to.not.equal(String(originalId));
+
+      const again = await fastify.webhook.services.polling.consume({ token, apiKey: cred.apiKey, consumerId: 'resend-consumer' });
+      expect(again.messages).to.have.length(1);
+      expect(again.messages[0].webhookId).to.equal(first.messages[0].webhookId);
+
+      // 依旧不参与出站投递
+      const run = await fastify.webhook.services.delivery.runDue(200);
+      expect(run.results.some(item => item.reason === 'polling-wait')).to.equal(false);
+    });
   });
 
   describe('Ingest', () => {
@@ -276,11 +414,7 @@ describe('覆盖率补齐：Sink / Polling / Ingest / MCP / Retention', () => {
 
       const rawBody = JSON.stringify({ zen: 'ok' });
       const bad = await fastify.webhook.services.ingest
-        .receive(
-          { headers: { 'x-hub-signature-256': 'sha256=dead' }, rawBody, method: 'POST', url: '/ingest' },
-          { code: () => {} },
-          { sourceId: String(source.id), token: source.token }
-        )
+        .receive({ headers: { 'x-hub-signature-256': 'sha256=dead' }, rawBody, method: 'POST', url: '/ingest' }, { code: () => {} }, { sourceId: String(source.id), token: source.token })
         .then(() => null)
         .catch(error => error);
       expect(bad.statusCode).to.equal(401);
@@ -314,35 +448,14 @@ describe('覆盖率补齐：Sink / Polling / Ingest / MCP / Retention', () => {
       const secret = 'sec';
       const stripeTs = '1700000000';
       const stripeSig = crypto.createHmac('sha256', secret).update(`${stripeTs}.${rawBody}`).digest('hex');
-      expect(
-        fastify.webhook.services.ingest.verifyProviderSignature(
-          'stripe',
-          { secret },
-          { 'stripe-signature': `t=${stripeTs},v1=${stripeSig}` },
-          rawBody
-        )
-      ).to.equal(true);
+      expect(fastify.webhook.services.ingest.verifyProviderSignature('stripe', { secret }, { 'stripe-signature': `t=${stripeTs},v1=${stripeSig}` }, rawBody)).to.equal(true);
 
       const slackTs = '1700000001';
       const slackSig = crypto.createHmac('sha256', secret).update(`v0:${slackTs}:${rawBody}`).digest('hex');
-      expect(
-        fastify.webhook.services.ingest.verifyProviderSignature(
-          'slack',
-          { secret },
-          { 'x-slack-signature': `v0=${slackSig}`, 'x-slack-request-timestamp': slackTs },
-          rawBody
-        )
-      ).to.equal(true);
+      expect(fastify.webhook.services.ingest.verifyProviderSignature('slack', { secret }, { 'x-slack-signature': `v0=${slackSig}`, 'x-slack-request-timestamp': slackTs }, rawBody)).to.equal(true);
 
       const shopifySig = crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
-      expect(
-        fastify.webhook.services.ingest.verifyProviderSignature(
-          'shopify',
-          { secret },
-          { 'x-shopify-hmac-sha256': shopifySig },
-          rawBody
-        )
-      ).to.equal(true);
+      expect(fastify.webhook.services.ingest.verifyProviderSignature('shopify', { secret }, { 'x-shopify-hmac-sha256': shopifySig }, rawBody)).to.equal(true);
     });
   });
 
@@ -360,9 +473,7 @@ describe('覆盖率补齐：Sink / Polling / Ingest / MCP / Retention', () => {
         secret: 'whsec_' + Buffer.from('mcp-secret-012345678901234').toString('base64')
       });
 
-      const sent = await fastify.webhook.services.mcp.emitEvents(auth, [
-        { eventType: 'agent.ping', payload: { hello: true } }
-      ]);
+      const sent = await fastify.webhook.services.mcp.emitEvents(auth, [{ eventType: 'agent.ping', payload: { hello: true } }]);
       expect(sent.sent).to.equal(1);
       expect(sent.results[0].status).to.equal(200);
       expect(calls.some(item => item.url.includes('agent.example.com'))).to.equal(true);

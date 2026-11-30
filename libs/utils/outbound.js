@@ -32,10 +32,7 @@ function assertOutboundUrl(url, { allowPrivateUrl = false } = {}) {
  * - 测试可注入 httpClient：优先 request()，其次兼容旧版 inject()
  * @returns {{ status: number, headers: object, body: string }}
  */
-async function sendHttp(
-  { method = 'POST', url, headers = {}, body, timeout = DELIVERY_TIMEOUT },
-  { httpClient, allowPrivateUrl = false, skipUrlCheck = false } = {}
-) {
+async function sendHttp({ method = 'POST', url, headers = {}, body, timeout = DELIVERY_TIMEOUT }, { httpClient, allowPrivateUrl = false, skipUrlCheck = false } = {}) {
   if (!skipUrlCheck) {
     assertOutboundUrl(url, { allowPrivateUrl });
   }

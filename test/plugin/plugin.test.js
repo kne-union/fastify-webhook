@@ -21,9 +21,27 @@ describe('插件启动与模型注册', () => {
 
   it('全部核心 service 已注册', () => {
     const expected = [
-      'application', 'endpoint', 'message', 'attempt', 'delivery', 'scheduler',
-      'transform', 'operational', 'eventType', 'appPortal', 'inbound', 'ingest',
-      'stream', 'sink', 'polling', 'customDomain', 'retention', 'play', 'mcp'
+      'application',
+      'endpoint',
+      'message',
+      'attempt',
+      'delivery',
+      'scheduler',
+      'transform',
+      'operational',
+      'eventType',
+      'appPortal',
+      'inbound',
+      'ingest',
+      'stream',
+      'sink',
+      'polling',
+      'customDomain',
+      'retention',
+      'play',
+      'mcp',
+      'stats',
+      'taskBridge'
     ];
     expected.forEach(name => {
       expect(fastify.webhook.services[name], `service ${name}`).to.exist;
@@ -33,10 +51,26 @@ describe('插件启动与模型注册', () => {
   it('20 张表全部注册', () => {
     const models = fastify.webhook.models;
     const expected = [
-      'environment', 'application', 'endpoint', 'message', 'attempt', 'eventType',
-      'channel', 'idempotency', 'inbox', 'ingestSource', 'ingestToken',
-      'pollingEndpoint', 'pollingConsumer', 'stream', 'sink', 'streamEvent',
-      'transformation', 'appPortalSession', 'operationalSubscription', 'customDomain'
+      'environment',
+      'application',
+      'endpoint',
+      'message',
+      'attempt',
+      'eventType',
+      'channel',
+      'idempotency',
+      'inbox',
+      'ingestSource',
+      'ingestToken',
+      'pollingEndpoint',
+      'pollingConsumer',
+      'stream',
+      'sink',
+      'streamEvent',
+      'transformation',
+      'appPortalSession',
+      'operationalSubscription',
+      'customDomain'
     ];
     expected.forEach(name => {
       expect(models[name], `model ${name}`).to.exist;
@@ -121,10 +155,7 @@ describe('应用与端点 CRUD', () => {
     expect(saved.json()).to.include({ name: '预发改', region: 'cn-north', uid: 'env_staging_v2' });
     expect(saved.json().settings?.autoDisable).to.equal(false);
 
-    await fastify.webhook.services.application.create(
-      { tenantId: 'tenant_test' },
-      { name: '绑环境应用', uid: 'cus_env_bound', environmentId: envId }
-    );
+    await fastify.webhook.services.application.create({ tenantId: 'tenant_test' }, { name: '绑环境应用', uid: 'cus_env_bound', environmentId: envId });
     const blocked = await fastify.inject({
       method: 'POST',
       url: '/api/v1/webhook/environment/remove',
@@ -144,25 +175,63 @@ describe('应用与端点 CRUD', () => {
     });
     expect(removed.statusCode).to.equal(200);
     const list = await fastify.inject({ method: 'GET', url: '/api/v1/webhook/environment/list' });
-    expect(list.json().list.some(item => item.uid === 'env_deletable')).to.equal(false);
+    expect(list.json().pageData.some(item => item.uid === 'env_deletable')).to.equal(false);
   });
 
   it('polling-endpoint/list 返回 kind=polling 端点', async () => {
     const app = await fastify.webhook.services.application.create({ tenantId: 'tenant_test' }, { name: '轮询应用', uid: 'cus_poll' });
-    await fastify.webhook.services.endpoint.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), name: '轮询端点', kind: 'polling', url: 'https://example.com/poll' }
-    );
-    await fastify.webhook.services.endpoint.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), name: '普通端点', url: 'https://example.com/hooks' }
-    );
+    await fastify.webhook.services.endpoint.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), name: '轮询端点', kind: 'polling', url: 'https://example.com/poll' });
+    await fastify.webhook.services.endpoint.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), name: '普通端点', url: 'https://example.com/hooks' });
     const response = await fastify.inject({ method: 'GET', url: '/api/v1/webhook/polling-endpoint/list?perPage=50' });
     expect(response.statusCode).to.equal(200);
     const body = response.json();
     expect(body.pageData.every(item => item.kind === 'polling')).to.equal(true);
     expect(body.pageData.some(item => item.name === '轮询端点')).to.equal(true);
     expect(body.pageData.some(item => item.name === '普通端点')).to.equal(false);
+  });
+
+  it('polling 全链路：建消息 → 拉取 → 字符串 offset 提交后收敛为成功', async () => {
+    const app = await fastify.webhook.services.application.create({ tenantId: 'tenant_test' }, { name: '轮询链路', uid: 'cus_poll_e2e' });
+    const endpoint = await fastify.webhook.services.endpoint.create(
+      { tenantId: 'tenant_test' },
+      { applicationId: String(app.id), name: 'poll e2e', kind: 'polling', url: 'https://example.com/poll', eventTypes: ['poll.tick'] }
+    );
+    const credentials = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/polling-endpoint/credentials',
+      payload: { endpointId: String(endpoint.id) }
+    });
+    const cred = credentials.json();
+    const token = String(cred.url).split('/').pop();
+
+    const created = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/message/create',
+      payload: { applicationId: String(app.id), type: 'poll.tick', payload: { n: 1 } }
+    });
+    expect(created.json().status).to.equal('pending');
+
+    const pulled = await fastify.inject({
+      method: 'GET',
+      url: `/api/v1/webhook/polling/${token}?consumerId=http-consumer`,
+      headers: { 'x-webhook-api-key': cred.apiKey }
+    });
+    const batch = pulled.json();
+    expect(batch.messages).to.have.length(1);
+    // offset 是雪花 ID，必须原样以字符串回传，转成 number 会丢精度
+    expect(batch.nextOffset).to.be.a('string');
+
+    const committed = await fastify.inject({
+      method: 'POST',
+      url: `/api/v1/webhook/polling/${token}/commit`,
+      headers: { 'x-webhook-api-key': cred.apiKey },
+      payload: { consumerId: 'http-consumer', offset: batch.nextOffset }
+    });
+    expect(committed.statusCode).to.equal(200);
+    expect(String(committed.json().offset)).to.equal(String(batch.nextOffset));
+
+    const detail = await fastify.inject({ method: 'GET', url: `/api/v1/webhook/message/detail?id=${created.json().id}` });
+    expect(detail.json().status).to.equal('success');
   });
 
   it('ingest/source/list 支持 name 关键字过滤（querystring 未被 schema 丢弃）', async () => {
@@ -186,5 +255,59 @@ describe('应用与端点 CRUD', () => {
 
     const miss = await fastify.inject({ method: 'GET', url: '/api/v1/webhook/ingest/source/list?name=__no_such__&perPage=50' });
     expect(miss.json().totalCount).to.equal(0);
+  });
+});
+
+describe('列表返回结构一致性', () => {
+  // 前端 TablePage / BizUnit 统一按 pageData + totalCount 取数，任何列表接口返回 { list } 都会导致表格空白
+  let fastify;
+  before(async () => {
+    fastify = await buildApp();
+  });
+  after(async () => {
+    await fastify.close();
+  });
+
+  it('sink/list 返回 pageData + totalCount', async () => {
+    const stream = (
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/v1/webhook/stream/create',
+        payload: { name: '结构测试流' }
+      })
+    ).json();
+    await fastify.inject({
+      method: 'POST',
+      url: `/api/v1/webhook/stream/${stream.id}/sink/create`,
+      payload: { name: 'sink', type: 'datadog', config: { url: 'https://example.com/sink' } }
+    });
+    const body = (
+      await fastify.inject({ method: 'GET', url: `/api/v1/webhook/stream/${stream.id}/sink/list` })
+    ).json();
+    expect(body.pageData).to.be.an('array').with.length(1);
+    expect(body.totalCount).to.equal(1);
+    expect(body.pageData[0].type).to.equal('datadog');
+  });
+
+  it('operational-webhook/list 返回 pageData + totalCount', async () => {
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/operational-webhook/subscribe',
+      payload: { url: 'https://ops.example.com/hooks', eventTypes: ['endpoint.disabled'] }
+    });
+    const body = (await fastify.inject({ method: 'GET', url: '/api/v1/webhook/operational-webhook/list' })).json();
+    expect(body.pageData).to.be.an('array').with.length.greaterThan(0);
+    expect(body.totalCount).to.equal(body.pageData.length);
+  });
+
+  it('environment/list 返回 pageData + totalCount', async () => {
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/environment/create',
+      payload: { name: '生产环境' }
+    });
+    const body = (await fastify.inject({ method: 'GET', url: '/api/v1/webhook/environment/list' })).json();
+    expect(body.pageData).to.be.an('array').with.length.greaterThan(0);
+    expect(body.totalCount).to.equal(body.pageData.length);
   });
 });

@@ -12,7 +12,10 @@ module.exports = fp(async (fastify, options) => {
 
   const bodyFingerprint = payload => {
     const crypto = require('node:crypto');
-    return crypto.createHash('sha256').update(JSON.stringify(payload || {})).digest('hex');
+    return crypto
+      .createHash('sha256')
+      .update(JSON.stringify(payload || {}))
+      .digest('hex');
   };
 
   /** 幂等检查：相同 key + endpoint + tenant + 指纹在 12h 内返回缓存响应 */
@@ -62,9 +65,7 @@ module.exports = fp(async (fastify, options) => {
       throw new Error('事件类型只能包含字母数字与 -_. 字符');
     }
 
-    const idempotencyContext = meta.idempotencyKey
-      ? await checkIdempotency(authenticatePayload, meta.idempotencyKey, meta.idempotencyEndpoint || 'message.create', data)
-      : { hit: false };
+    const idempotencyContext = meta.idempotencyKey ? await checkIdempotency(authenticatePayload, meta.idempotencyKey, meta.idempotencyEndpoint || 'message.create', data) : { hit: false };
     if (idempotencyContext.hit) {
       return { ...idempotencyContext.response, idempotent: true };
     }
@@ -103,8 +104,8 @@ module.exports = fp(async (fastify, options) => {
     }
 
     if (endpoints.length === 0) {
-      // 无匹配端点：消息只入库，不投递，标记为 success 避免一直 pending
-      record.status = 'success';
+      // 无匹配端点：入库但不投递，标记 aborted 以区别于真实投递成功
+      record.status = 'aborted';
       await record.save();
     }
 
@@ -176,15 +177,69 @@ module.exports = fp(async (fastify, options) => {
     return { pageData: rows, totalCount: count };
   };
 
-  /** 清空 payload（合规模式 / 保留期到期） */
-  const purgePayload = async (id) => {
+  /** 清空 payload（合规模式 / 保留期到期）；内部调用可不带租户校验 */
+  const purgePayload = async id => {
     const record = await models.message.findByPk(id);
     if (!record) {
-      return;
+      return false;
     }
     record.payload = null;
     record.rawBody = null;
     await record.save();
+    // attempt 里存了发送快照，只清 message 会把明文留在投递记录里（合规清除必须一并覆盖）
+    await models.attempt.update({ requestBody: null, transformedBody: null }, { where: { messageId: record.id } });
+    return true;
+  };
+
+  /** 单条清除：租户作用域 */
+  const expunge = async (authenticatePayload, { id } = {}) => {
+    if (!id) {
+      throw new Error('缺少消息 ID');
+    }
+    const record = await models.message.findOne({ where: tenantWhere(authenticatePayload, { id }) });
+    if (!record) {
+      throw new Error('消息不存在');
+    }
+    await purgePayload(record.id);
+    return { id: record.id, expunged: true };
+  };
+
+  /** 批量清除：ids 列表 */
+  const expungeBatch = async (authenticatePayload, { ids } = {}) => {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      throw new Error('ids 不能为空');
+    }
+    const rows = await models.message.findAll({
+      where: tenantWhere(authenticatePayload, { id: { [Op.in]: ids } })
+    });
+    let expunged = 0;
+    for (const row of rows) {
+      if (await purgePayload(row.id)) {
+        expunged += 1;
+      }
+    }
+    return { expunged, requested: ids.length };
+  };
+
+  /** 按应用清除：可选时间窗 */
+  const expungeByApplication = async (authenticatePayload, { applicationId, startTime, endTime } = {}) => {
+    if (!applicationId) {
+      throw new Error('缺少应用 ID');
+    }
+    const where = tenantWhere(authenticatePayload, { applicationId });
+    if (startTime || endTime) {
+      where.createdAt = {};
+      if (startTime) where.createdAt[Op.gte] = new Date(startTime);
+      if (endTime) where.createdAt[Op.lte] = new Date(endTime);
+    }
+    const rows = await models.message.findAll({ where, attributes: ['id'] });
+    let expunged = 0;
+    for (const row of rows) {
+      if (await purgePayload(row.id)) {
+        expunged += 1;
+      }
+    }
+    return { expunged, applicationId };
   };
 
   fastify[options.name].services.message = {
@@ -193,6 +248,9 @@ module.exports = fp(async (fastify, options) => {
     detail,
     list,
     purgePayload,
+    expunge,
+    expungeBatch,
+    expungeByApplication,
     checkIdempotency,
     storeIdempotency,
     generateId

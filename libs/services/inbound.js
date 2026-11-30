@@ -36,9 +36,7 @@ module.exports = fp(async (fastify, options) => {
 
     const endpoint = endpoints[0];
     const tenantId = endpoint.tenantId;
-    const rawBody = typeof request.rawBody === 'string' || Buffer.isBuffer(request.rawBody)
-      ? request.rawBody
-      : (request.body ? JSON.stringify(request.body) : '');
+    const rawBody = typeof request.rawBody === 'string' || Buffer.isBuffer(request.rawBody) ? request.rawBody : request.body ? JSON.stringify(request.body) : '';
 
     let verified;
     try {
@@ -94,9 +92,7 @@ module.exports = fp(async (fastify, options) => {
 
   const listInbox = async (authenticatePayload, params = {}) => {
     const { offset, limit } = pageParams(params);
-    const where = utils.resolveTenantId(authenticatePayload) != null
-      ? { tenantId: utils.resolveTenantId(authenticatePayload) }
-      : {};
+    const where = utils.resolveTenantId(authenticatePayload) != null ? { tenantId: utils.resolveTenantId(authenticatePayload) } : {};
     if (params.status) {
       where.status = params.status;
     }

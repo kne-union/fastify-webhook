@@ -16,11 +16,15 @@ module.exports = fp(async (fastify, options) => {
     let transformedEvents = events;
     if (sink.transformation?.code && services.transform) {
       try {
-        const result = await services.transform.run(sink.transformation.code, {
-          config: { format: config.format || 'jsonl', key: config.key },
-          data: events.map(item => ({ eventType: item.eventType, payload: item.payload })),
-          events: events.map(item => ({ eventType: item.eventType, payload: item.payload }))
-        }, sink.transformation.variables || {});
+        const result = await services.transform.run(
+          sink.transformation.code,
+          {
+            config: { format: config.format || 'jsonl', key: config.key },
+            data: events.map(item => ({ eventType: item.eventType, payload: item.payload })),
+            events: events.map(item => ({ eventType: item.eventType, payload: item.payload }))
+          },
+          sink.transformation.variables || {}
+        );
         if (result?.cancel) {
           return { success: true, canceled: true };
         }

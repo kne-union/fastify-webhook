@@ -2,6 +2,7 @@
 
 const fp = require('fastify-plugin');
 const { SINK_TYPES } = require('../constants');
+const { createKeyedLock, withMergeLock } = require('../utils/merge-lock');
 
 module.exports = fp(async (fastify, options) => {
   const ctx = fastify[options.name].context;
@@ -43,7 +44,10 @@ module.exports = fp(async (fastify, options) => {
   const listStreams = async (authenticatePayload, params = {}) => {
     const { offset, limit } = pageParams(params);
     const { count, rows } = await models.stream.findAndCountAll({
-      where: tenantWhere(authenticatePayload), offset, limit, order: [['createdAt', 'DESC']]
+      where: tenantWhere(authenticatePayload),
+      offset,
+      limit,
+      order: [['createdAt', 'DESC']]
     });
     return { pageData: rows, totalCount: count };
   };
@@ -69,7 +73,12 @@ module.exports = fp(async (fastify, options) => {
   };
 
   const saveSink = async (authenticatePayload, data) => {
-    const record = await models.sink.findOne({ where: tenantWhere(authenticatePayload, { id: data.id }) });
+    const where = tenantWhere(authenticatePayload, { id: data.id });
+    // 路径上的 streamId 必须参与定位，避免同租户内改到别的 stream 的 sink
+    if (data.streamId != null && data.streamId !== '') {
+      where.streamId = data.streamId;
+    }
+    const record = await models.sink.findOne({ where });
     if (!record) {
       throw new Error('Sink 不存在');
     }
@@ -82,8 +91,70 @@ module.exports = fp(async (fastify, options) => {
     return record;
   };
 
-  const removeSink = async (authenticatePayload, { id }) => {
-    await models.sink.destroy({ where: tenantWhere(authenticatePayload, { id }) });
+  const withSinkHeaderLock = createKeyedLock();
+
+  /** 仅更新 sink.config.headers，默认 merge（PG 行锁 / SQLite 进程锁） */
+  const saveSinkHeaders = async (authenticatePayload, { id, streamId, headers, mode = 'merge' } = {}) => {
+    if (!id) {
+      throw new Error('缺少 Sink ID');
+    }
+    if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
+      throw new Error('headers 必须是对象');
+    }
+    const sequelize = fastify.sequelize.instance;
+    return withMergeLock({
+      sequelize,
+      withProcessLock: runner => withSinkHeaderLock(id, runner),
+      loadRecord: async queryOptions => {
+        const where = tenantWhere(authenticatePayload, { id });
+        if (streamId != null && streamId !== '') {
+          where.streamId = streamId;
+        }
+        const record = await models.sink.findOne(Object.assign({ where }, queryOptions));
+        if (!record) {
+          throw new Error('Sink 不存在');
+        }
+        return record;
+      },
+      apply: async (record, { transaction } = {}) => {
+        const config = Object.assign({}, record.config || {});
+        if (mode === 'replace') {
+          config.headers = headers;
+        } else {
+          config.headers = Object.assign({}, config.headers || {}, headers);
+        }
+        record.config = config;
+        record.changed('config', true);
+        await record.save(transaction ? { transaction } : undefined);
+        return record;
+      }
+    });
+  };
+
+  /** 仅更新 sink.transformation */
+  const saveSinkTransformation = async (authenticatePayload, { id, streamId, transformation } = {}) => {
+    if (!id) {
+      throw new Error('缺少 Sink ID');
+    }
+    const where = tenantWhere(authenticatePayload, { id });
+    if (streamId != null && streamId !== '') {
+      where.streamId = streamId;
+    }
+    const record = await models.sink.findOne({ where });
+    if (!record) {
+      throw new Error('Sink 不存在');
+    }
+    record.transformation = transformation;
+    await record.save();
+    return record;
+  };
+
+  const removeSink = async (authenticatePayload, { id, streamId } = {}) => {
+    const where = tenantWhere(authenticatePayload, { id });
+    if (streamId != null && streamId !== '') {
+      where.streamId = streamId;
+    }
+    await models.sink.destroy({ where });
     return {};
   };
 
@@ -131,6 +202,8 @@ module.exports = fp(async (fastify, options) => {
     listStreams,
     createSink,
     saveSink,
+    saveSinkHeaders,
+    saveSinkTransformation,
     removeSink,
     listSinks,
     publishEvents

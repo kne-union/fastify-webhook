@@ -1,17 +1,7 @@
 'use strict';
 
 const { expect } = require('chai');
-const {
-  nextRetryDelay,
-  MAX_RETRY_COUNT,
-  parseRetryAfter,
-  parseDeliveryControl,
-  isSuccessStatus,
-  isPrivateUrl,
-  endpointMatches,
-  channelsIntersect,
-  nextThrottleTime
-} = require('../../libs/utils/common');
+const { nextRetryDelay, MAX_RETRY_COUNT, parseRetryAfter, parseDeliveryControl, isSuccessStatus, isPrivateUrl, endpointMatches, channelsIntersect, nextThrottleTime } = require('../../libs/utils/common');
 const { RETRY_SCHEDULE } = require('../../libs/constants');
 
 describe('通用工具', () => {

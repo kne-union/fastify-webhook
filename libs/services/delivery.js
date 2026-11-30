@@ -1,19 +1,8 @@
 'use strict';
 
 const fp = require('fastify-plugin');
-const {
-  DELIVERY_TIMEOUT,
-  RETRY_SCHEDULE
-} = require('../constants');
-const {
-  MAX_RETRY_COUNT,
-  nextRetryDelay,
-  parseRetryAfter,
-  parseDeliveryControl,
-  isSuccessStatus,
-  getHeader,
-  redactSensitiveHeaders
-} = require('../utils/common');
+const { DELIVERY_TIMEOUT, RETRY_SCHEDULE, POLLING_HOLD_AT } = require('../constants');
+const { MAX_RETRY_COUNT, nextRetryDelay, parseRetryAfter, parseDeliveryControl, isSuccessStatus, getHeader, redactSensitiveHeaders } = require('../utils/common');
 const { signHeaders } = require('../utils/signature');
 const { assertOutboundUrl, sendHttp } = require('../utils/outbound');
 
@@ -38,16 +27,10 @@ module.exports = fp(async (fastify, options) => {
 
   /** 构造出站请求（HMAC 签名 + 可选 kne-oidc Bearer + 变换后 payload） */
   const buildRequest = async (attempt, message, endpoint, transformed) => {
-    const rawBody = transformed?.body != null ? transformed.body : (attempt.requestBody || message.rawBody || '{}');
+    const rawBody = transformed?.body != null ? transformed.body : attempt.requestBody || message.rawBody || '{}';
     const id = attempt.webhookId || message.uid || message.id?.toString();
     const timestamp = Math.floor(Date.now() / 1000);
-    let headers = Object.assign(
-      {},
-      endpoint.headers || {},
-      { 'content-type': 'application/json' },
-      signHeaders({ id, timestamp, rawBody, secret: endpoint.secret }),
-      transformed?.headers || {}
-    );
+    let headers = Object.assign({}, endpoint.headers || {}, { 'content-type': 'application/json' }, signHeaders({ id, timestamp, rawBody, secret: endpoint.secret }), transformed?.headers || {});
     headers = await utils.applyOutboundAuth({
       endpoint,
       headers,
@@ -121,6 +104,13 @@ module.exports = fp(async (fastify, options) => {
       attempt.error = '端点未激活';
       await attempt.save();
       return { error: attempt.error };
+    }
+    // Polling 端点：attempt 即待消费队列，由 polling.consume 驱动，不做 HTTP 出站
+    if (endpoint.kind === 'polling') {
+      // resend 等场景可能把 nextAttemptAt 改成“现在”，重新压回挂起时间，避免每个 tick 被反复唤醒
+      attempt.nextAttemptAt = POLLING_HOLD_AT;
+      await releaseClaim(attempt);
+      return { skipped: true, reason: 'polling-wait' };
     }
 
     // 平滑限流：等待直到获得投递槽位

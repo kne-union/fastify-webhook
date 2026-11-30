@@ -27,11 +27,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook 端点',
-    indexes: [
-      { fields: ['tenant_id', 'application_id'] },
-      { fields: ['uid'], unique: true },
-      { fields: ['application_id', 'status'] },
-      { fields: ['status'] }
-    ]
+    indexes: [{ fields: ['tenant_id', 'application_id'] }, { fields: ['uid'], unique: true }, { fields: ['application_id', 'status'] }, { fields: ['status'] }]
   }
 });

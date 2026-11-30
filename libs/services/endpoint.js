@@ -3,6 +3,7 @@
 const fp = require('fastify-plugin');
 const { generateSecret } = require('../utils/signature');
 const { generateToken } = require('../utils/common');
+const { createKeyedLock, withMergeLock } = require('../utils/merge-lock');
 
 module.exports = fp(async (fastify, options) => {
   const ctx = fastify[options.name].context;
@@ -60,10 +61,7 @@ module.exports = fp(async (fastify, options) => {
     if (!record) {
       throw new Error('端点不存在');
     }
-    const allowed = [
-      'name', 'url', 'direction', 'type', 'kind', 'eventTypes', 'channels', 'headers',
-      'throttleRate', 'status', 'rate', 'expireAt', 'options', 'description', 'metadata'
-    ];
+    const allowed = ['name', 'url', 'direction', 'type', 'kind', 'eventTypes', 'channels', 'headers', 'throttleRate', 'status', 'rate', 'expireAt', 'options', 'description', 'metadata'];
     allowed.forEach(key => {
       if (data[key] !== undefined) {
         record[key] = data[key];
@@ -77,6 +75,40 @@ module.exports = fp(async (fastify, options) => {
     }
     await record.save();
     return decorate(record);
+  };
+
+  const withHeaderLock = createKeyedLock();
+
+  /** 仅更新 headers，默认 merge 避免并发整单覆盖（PG 行锁 / SQLite 进程锁） */
+  const saveHeaders = async (authenticatePayload, { id, headers, mode = 'merge' } = {}) => {
+    if (!id) {
+      throw new Error('缺少端点 ID');
+    }
+    if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
+      throw new Error('headers 必须是对象');
+    }
+    const sequelize = fastify.sequelize.instance;
+    return withMergeLock({
+      sequelize,
+      withProcessLock: runner => withHeaderLock(id, runner),
+      loadRecord: async queryOptions => {
+        const record = await models.endpoint.findOne(Object.assign({ where: tenantWhere(authenticatePayload, { id }) }, queryOptions));
+        if (!record) {
+          throw new Error('端点不存在');
+        }
+        return record;
+      },
+      apply: async (record, { transaction } = {}) => {
+        if (mode === 'replace') {
+          record.headers = headers;
+        } else {
+          record.headers = Object.assign({}, record.headers || {}, headers);
+        }
+        record.changed('headers', true);
+        await record.save(transaction ? { transaction } : undefined);
+        return decorate(record);
+      }
+    });
   };
 
   /** 轮换签名密钥，返回明文密钥（仅此一次） */
@@ -164,7 +196,7 @@ module.exports = fp(async (fastify, options) => {
         applicationId,
         direction: 'outbound',
         status: 'active',
-        kind: { [Op.in]: ['http', 'fifo'] }
+        kind: { [Op.in]: ['http', 'fifo', 'polling'] }
       }
     });
     return endpoints.filter(endpoint => utils.endpointMatches(endpoint, message));
@@ -211,9 +243,7 @@ module.exports = fp(async (fastify, options) => {
   const resetFailure = async (tenantIdOrEndpointId, endpointId) => {
     const tenantId = endpointId === undefined ? '' : tenantIdOrEndpointId;
     const id = endpointId === undefined ? tenantIdOrEndpointId : endpointId;
-    const record = endpointId === undefined
-      ? await models.endpoint.findByPk(tenantIdOrEndpointId)
-      : await models.endpoint.findOne({ where: { tenantId, id } });
+    const record = endpointId === undefined ? await models.endpoint.findByPk(tenantIdOrEndpointId) : await models.endpoint.findOne({ where: { tenantId, id } });
     if (!record) {
       return;
     }
@@ -226,6 +256,7 @@ module.exports = fp(async (fastify, options) => {
   fastify[options.name].services.endpoint = {
     create,
     save,
+    saveHeaders,
     remove,
     detail,
     list,

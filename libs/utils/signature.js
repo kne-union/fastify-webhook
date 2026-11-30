@@ -1,14 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const {
-  SECRET_PREFIX,
-  SIGNATURE_HEADER,
-  ID_HEADER,
-  TIMESTAMP_HEADER,
-  TIMESTAMP_TOLERANCE,
-  SIGNATURE_SCHEME
-} = require('../constants');
+const { SECRET_PREFIX, SIGNATURE_HEADER, ID_HEADER, TIMESTAMP_HEADER, TIMESTAMP_TOLERANCE, SIGNATURE_SCHEME } = require('../constants');
 
 /**
  * 将 whsec_ 前缀的密钥解码为原始字节。

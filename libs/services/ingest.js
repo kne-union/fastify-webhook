@@ -170,17 +170,22 @@ module.exports = fp(async (fastify, options) => {
       return false;
     }
     const algorithm = provider.algorithm || 'sha256';
-    let expected = crypto.createHmac(algorithm, config.secret).update(rawBody).digest(provider.encoding || 'hex');
+    let expected = crypto
+      .createHmac(algorithm, config.secret)
+      .update(rawBody)
+      .digest(provider.encoding || 'hex');
     if (provider.prefix) {
       expected = `${provider.prefix}${expected}`;
     }
     if (provider.mode === 'stripe') {
       // Stripe: t=<ts>,v1=<sig>
-      const parts = String(signature).split(',').reduce((acc, part) => {
-        const [k, v] = part.split('=');
-        acc[k] = v;
-        return acc;
-      }, {});
+      const parts = String(signature)
+        .split(',')
+        .reduce((acc, part) => {
+          const [k, v] = part.split('=');
+          acc[k] = v;
+          return acc;
+        }, {});
       const payload = `${parts.t}.${rawBody}`;
       const sig = crypto.createHmac('sha256', config.secret).update(payload).digest('hex');
       return safeEqual(sig, parts.v1);
@@ -231,16 +236,20 @@ module.exports = fp(async (fastify, options) => {
     let transformationResult = null;
     if (source.transformation?.code && services.transform) {
       try {
-        transformationResult = await services.transform.run(source.transformation.code, {
-          method: request.method,
-          url: request.url,
-          payload,
-          headers: request.headers,
-          transformationsParams: {
-            trailingPathSegments: pathSegments || [],
-            query: query || {}
-          }
-        }, source.transformation.variables || {});
+        transformationResult = await services.transform.run(
+          source.transformation.code,
+          {
+            method: request.method,
+            url: request.url,
+            payload,
+            headers: request.headers,
+            transformationsParams: {
+              trailingPathSegments: pathSegments || [],
+              query: query || {}
+            }
+          },
+          source.transformation.variables || {}
+        );
         if (transformationResult?.cancel) {
           return { canceled: true };
         }

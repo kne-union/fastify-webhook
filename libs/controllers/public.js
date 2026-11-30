@@ -28,20 +28,30 @@ module.exports = fp(async (fastify, options) => {
   });
 
   /** Inbound 接收端点 */
-  fastify.post(`${publicPrefix}/webhook/invoke/:pathToken`, {
-    schema: {
-      tags: ['Webhook-公共入口'],
-      summary: '接收入站 Webhook',
-      description: '外部系统回调入口，验证 Standard Webhooks 签名、按 webhook-id 去重后交给业务 handler'
-    }
-  }, async (request, reply) => services.inbound.receive(request, reply, request.params.pathToken));
+  fastify.post(
+    `${publicPrefix}/webhook/invoke/:pathToken`,
+    {
+      schema: {
+        tags: ['Webhook-公共入口'],
+        summary: '接收入站 Webhook',
+        description: '外部系统回调入口，验证 Standard Webhooks 签名、按 webhook-id 去重后交给业务 handler'
+      }
+    },
+    async (request, reply) => services.inbound.receive(request, reply, request.params.pathToken)
+  );
 
   /** Inbox 记录查询 */
-  fastify.get(`${options.prefix}/inbox/list`, {
-    onRequest: r,
-    schema: {
-      tags: ['Webhook-入站'], summary: '入站记录列表', description: '查询入站 webhook 的接收记录',
-      querystring: { type: 'object', properties: { status: { type: 'string' }, currentPage: { type: 'number' }, perPage: { type: 'number' } } }
-    }
-  }, async request => services.inbound.listInbox(auth(request), request.query));
+  fastify.get(
+    `${options.prefix}/inbox/list`,
+    {
+      onRequest: r,
+      schema: {
+        tags: ['Webhook-入站'],
+        summary: '入站记录列表',
+        description: '查询入站 webhook 的接收记录',
+        querystring: { type: 'object', properties: { status: { type: 'string' }, currentPage: { type: 'number' }, perPage: { type: 'number' } } }
+      }
+    },
+    async request => services.inbound.listInbox(auth(request), request.query)
+  );
 });

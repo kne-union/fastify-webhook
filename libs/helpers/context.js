@@ -10,13 +10,7 @@ module.exports = fp(async (fastify, options) => {
   const ns = fastify[options.name];
   const { Op, Sequelize } = fastify.sequelize.Sequelize;
   // 工具函数是纯函数，直接引入以避免依赖 autoload 注册顺序
-  const utils = Object.assign(
-    {},
-    require('../utils/signature'),
-    require('../utils/common'),
-    require('../utils/outbound'),
-    require('../utils/outbound-auth')
-  );
+  const utils = Object.assign({}, require('../utils/signature'), require('../utils/common'), require('../utils/outbound'), require('../utils/outbound-auth'));
 
   const context = {
     fastify,

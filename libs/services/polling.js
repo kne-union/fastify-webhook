@@ -31,6 +31,18 @@ module.exports = fp(async (fastify, options) => {
   /** 创建 Polling 端点凭证，返回 URL 与 API Key（仅此一次明文） */
   const createCredentials = async (authenticatePayload, endpointId) => {
     const tenantId = utils.resolveTenantId(authenticatePayload);
+    // 必须先确认端点属于当前租户，否则可为别的租户端点签发凭证（跨租户绑定）
+    const endpoint = await models.endpoint.findOne({ where: { tenantId, id: endpointId } });
+    if (!endpoint) {
+      const error = new Error('端点不存在');
+      error.statusCode = 404;
+      throw error;
+    }
+    if (endpoint.kind !== 'polling') {
+      const error = new Error('仅 polling 端点可签发凭证');
+      error.statusCode = 400;
+      throw error;
+    }
     const urlToken = utils.generateToken();
     const apiKey = utils.generateToken();
     // paranoid 软删仍占唯一索引，轮换凭证必须硬删
@@ -147,8 +159,10 @@ module.exports = fp(async (fastify, options) => {
         attempt.endAt = new Date();
         await attempt.save();
       }
-      if (attempts[0]?.messageId) {
-        await services.delivery.finalizeMessage(credentials.tenantId, attempts[0].messageId);
+      // 一批可能跨多条消息，必须逐条汇总，否则除首条外消息会永远停在 pending/sending
+      const messageIds = [...new Set(attempts.map(item => item.messageId).filter(Boolean))];
+      for (const messageId of messageIds) {
+        await services.delivery.finalizeMessage(credentials.tenantId, messageId);
       }
       consumer.offset = target;
       await consumer.save();

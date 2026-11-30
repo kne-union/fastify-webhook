@@ -31,18 +31,19 @@ const buildHeaders = ({ id, timestamp, signature }) => ({
 
 describe('签名固定测试向量', () => {
   it('sign 产出与规范一致的签名', () => {
-    expect(sign({
-      id: VECTOR.id,
-      timestamp: VECTOR.timestamp,
-      rawBody: VECTOR.payload,
-      secret: VECTOR.secret
-    })).to.equal(VECTOR.signature);
+    expect(
+      sign({
+        id: VECTOR.id,
+        timestamp: VECTOR.timestamp,
+        rawBody: VECTOR.payload,
+        secret: VECTOR.secret
+      })
+    ).to.equal(VECTOR.signature);
   });
 
   it('带前缀与不带前缀的密钥产出相同签名', () => {
     const bare = VECTOR.secret.slice('whsec_'.length);
-    expect(sign({ id: VECTOR.id, timestamp: VECTOR.timestamp, rawBody: VECTOR.payload, secret: bare }))
-      .to.equal(VECTOR.signature);
+    expect(sign({ id: VECTOR.id, timestamp: VECTOR.timestamp, rawBody: VECTOR.payload, secret: bare })).to.equal(VECTOR.signature);
   });
 
   it('固定向量签名可被验证', () => {
@@ -152,8 +153,7 @@ describe('签名验证边界用例', () => {
         delete headers[spec.drop];
       }
       const action = () => verify({ rawBody: payload, headers, secrets: [secret] });
-      const shouldFail = ['缺少', '无效签名', '部分签名', '过早', '过晚', '非法时间戳', '全部无效']
-        .some(keyword => name.includes(keyword));
+      const shouldFail = ['缺少', '无效签名', '部分签名', '过早', '过晚', '非法时间戳', '全部无效'].some(keyword => name.includes(keyword));
       if (shouldFail) {
         expect(action).to.throw();
       } else {

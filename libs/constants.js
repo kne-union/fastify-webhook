@@ -18,30 +18,11 @@ const ENDPOINT_STATUS = ['active', 'disabled', 'paused'];
 const ENDPOINT_KIND = ['http', 'fifo', 'polling', 'sink'];
 const ENDPOINT_DIRECTION = ['inbound', 'outbound'];
 
-const OPERATIONAL_EVENTS = [
-  'endpoint.disabled',
-  'endpoint.enabled',
-  'message.attempt.exhausted',
-  'message.created',
-  'message.delivered',
-  'application.created',
-  'application.removed'
-];
+const OPERATIONAL_EVENTS = ['endpoint.disabled', 'endpoint.enabled', 'message.attempt.exhausted', 'message.created', 'message.delivered', 'application.created', 'application.removed'];
 
 const RETENTION_POLICY = ['keep', 'delete-on-delivery', 'delete-on-expiry'];
 
-const SINK_TYPES = [
-  'amazonS3',
-  'amazonSQS',
-  'snowflake',
-  'bigQuery',
-  'rabbitMQ',
-  'datadog',
-  'clickHouse',
-  'eventBridge',
-  'azureBlob',
-  'googleCloudStorage'
-];
+const SINK_TYPES = ['amazonS3', 'amazonSQS', 'snowflake', 'bigQuery', 'rabbitMQ', 'datadog', 'clickHouse', 'eventBridge', 'azureBlob', 'googleCloudStorage'];
 
 const INGEST_HEADERS = {
   trailingPath: 'x-webhook-ingest-trailing-path-segments',
@@ -55,6 +36,12 @@ const CATALOG_EXTENSIONS = {
 
 const SIGNATURE_SCHEME = 'v1';
 const GLOBAL_TENANT_ID = '';
+
+/**
+ * Polling 端点的待消费记录不参与出站调度，nextAttemptAt 固定为远期，
+ * 消费顺序由 polling.consume 按 attempt.id 递增驱动。
+ */
+const POLLING_HOLD_AT = new Date('9999-12-31T23:59:59.000Z');
 
 module.exports = {
   RETRY_SCHEDULE,
@@ -77,5 +64,6 @@ module.exports = {
   INGEST_HEADERS,
   CATALOG_EXTENSIONS,
   SIGNATURE_SCHEME,
+  POLLING_HOLD_AT,
   GLOBAL_TENANT_ID
 };

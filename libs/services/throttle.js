@@ -29,7 +29,7 @@ module.exports = fp(async (fastify, options) => {
   };
 
   /** 计算端点的有效限流：端点级覆盖应用级 */
-  const effectiveRate = async (endpoint) => {
+  const effectiveRate = async endpoint => {
     if (endpoint.throttleRate != null) {
       return endpoint.throttleRate;
     }

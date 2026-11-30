@@ -29,6 +29,8 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
     indexes: [
       { fields: ['tenant_id', 'message_id', 'endpoint_id'] },
       { fields: ['tenant_id', 'status'] },
+      // 概览投递统计：tenant + created_at 范围；部分索引只覆盖未软删行（PG / SQLite）
+      { fields: ['tenant_id', 'created_at'], where: { deleted_at: null } },
       { fields: ['next_attempt_at', 'status'] },
       { fields: ['endpoint_id', 'created_at'] }
     ]

@@ -14,9 +14,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook 事件类型',
-    indexes: [
-      { fields: ['tenant_id', 'name'], unique: true },
-      { fields: ['tenant_id', 'status'] }
-    ]
+    indexes: [{ fields: ['tenant_id', 'name'], unique: true }, { fields: ['tenant_id', 'status'] }]
   }
 });

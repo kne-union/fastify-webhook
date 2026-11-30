@@ -28,10 +28,7 @@ describe('运维场景：自动禁用 / 运营事件 / 批量恢复', () => {
         }
       }
     });
-    application = await fastify.webhook.services.application.create(
-      { tenantId: TENANT },
-      { name: '集成应用', uid: 'integration_app' }
-    );
+    application = await fastify.webhook.services.application.create({ tenantId: TENANT }, { name: '集成应用', uid: 'integration_app' });
     endpoint = await fastify.webhook.services.endpoint.create(
       { tenantId: TENANT },
       {
@@ -98,11 +95,7 @@ describe('运维场景：自动禁用 / 运营事件 / 批量恢复', () => {
       record.failureCount = 2;
       await record.save();
 
-      const disabled = await fastify.webhook.services.endpoint.recordFailure(
-        TENANT,
-        endpoint.id,
-        { settings: { autoDisable: false } }
-      );
+      const disabled = await fastify.webhook.services.endpoint.recordFailure(TENANT, endpoint.id, { settings: { autoDisable: false } });
       expect(disabled).to.equal(false);
       expect((await fastify.webhook.models.endpoint.findByPk(endpoint.id)).status).to.equal('active');
     });
@@ -118,15 +111,8 @@ describe('运维场景：自动禁用 / 运营事件 / 批量恢复', () => {
 
   describe('运营事件订阅', () => {
     it('订阅后收到匹配事件的签名通知', async () => {
-      await fastify.webhook.services.operational.subscribe(
-        { tenantId: TENANT },
-        { url: 'https://ops.example.com/hook', eventTypes: ['endpoint.disabled'] }
-      );
-      const result = await fastify.webhook.services.operational.emit(
-        { tenantId: TENANT },
-        'endpoint.disabled',
-        { endpointId: endpoint.id }
-      );
+      await fastify.webhook.services.operational.subscribe({ tenantId: TENANT }, { url: 'https://ops.example.com/hook', eventTypes: ['endpoint.disabled'] });
+      const result = await fastify.webhook.services.operational.emit({ tenantId: TENANT }, 'endpoint.disabled', { endpointId: endpoint.id });
       expect(result.sent).to.equal(1);
       expect(requests).to.have.length(1);
       expect(requests[0].url).to.equal('https://ops.example.com/hook');
@@ -135,33 +121,19 @@ describe('运维场景：自动禁用 / 运营事件 / 批量恢复', () => {
     });
 
     it('未订阅该事件类型时不发送', async () => {
-      await fastify.webhook.services.operational.subscribe(
-        { tenantId: TENANT },
-        { url: 'https://ops.example.com/hook', eventTypes: ['application.created'] }
-      );
-      const result = await fastify.webhook.services.operational.emit(
-        { tenantId: TENANT },
-        'endpoint.disabled',
-        { endpointId: endpoint.id }
-      );
+      await fastify.webhook.services.operational.subscribe({ tenantId: TENANT }, { url: 'https://ops.example.com/hook', eventTypes: ['application.created'] });
+      const result = await fastify.webhook.services.operational.emit({ tenantId: TENANT }, 'endpoint.disabled', { endpointId: endpoint.id });
       expect(result.skipped).to.equal(true);
       expect(requests).to.have.length(0);
     });
 
     it('未知事件类型被忽略', async () => {
-      const result = await fastify.webhook.services.operational.emit(
-        { tenantId: TENANT },
-        'unknown.event',
-        {}
-      );
+      const result = await fastify.webhook.services.operational.emit({ tenantId: TENANT }, 'unknown.event', {});
       expect(result.skipped).to.equal(true);
     });
 
     it('自动禁用时向订阅方推送 endpoint.disabled', async () => {
-      await fastify.webhook.services.operational.subscribe(
-        { tenantId: TENANT },
-        { url: 'https://ops.example.com/hook', eventTypes: ['endpoint.disabled'] }
-      );
+      await fastify.webhook.services.operational.subscribe({ tenantId: TENANT }, { url: 'https://ops.example.com/hook', eventTypes: ['endpoint.disabled'] });
       const record = await fastify.webhook.models.endpoint.findByPk(endpoint.id);
       record.firstFailureAt = new Date(Date.now() - 13 * HOUR);
       record.failureCount = 2;
@@ -191,10 +163,7 @@ describe('运维场景：自动禁用 / 运营事件 / 批量恢复', () => {
         error: '模拟失败'
       });
 
-      const result = await fastify.webhook.services.attempt.recoverFailed(
-        { tenantId: TENANT },
-        { applicationId: String(application.id) }
-      );
+      const result = await fastify.webhook.services.attempt.recoverFailed({ tenantId: TENANT }, { applicationId: String(application.id) });
       expect(result.recovered).to.equal(1);
       expect((await fastify.webhook.models.message.findByPk(message.id)).status).to.equal('pending');
       const attempt = await fastify.webhook.models.attempt.findOne({ where: { messageId: message.id } });
@@ -220,10 +189,7 @@ describe('运维场景：自动禁用 / 运营事件 / 批量恢复', () => {
         status: 'failed'
       });
 
-      const result = await fastify.webhook.services.attempt.recoverFailed(
-        { tenantId: TENANT },
-        { startTime: new Date(Date.now() - DAY).toISOString() }
-      );
+      const result = await fastify.webhook.services.attempt.recoverFailed({ tenantId: TENANT }, { startTime: new Date(Date.now() - DAY).toISOString() });
       expect(result.messages).to.equal(0);
     });
 
@@ -236,10 +202,7 @@ describe('运维场景：自动禁用 / 运营事件 / 批量恢复', () => {
         status: 'success',
         payload: { id: 'u_missing' }
       });
-      const result = await fastify.webhook.services.attempt.replayMissing(
-        { tenantId: TENANT },
-        { applicationId: String(application.id) }
-      );
+      const result = await fastify.webhook.services.attempt.replayMissing({ tenantId: TENANT }, { applicationId: String(application.id) });
       expect(result.replayed).to.equal(1);
       const attempts = await fastify.webhook.models.attempt.findAll({ where: { messageId: message.id } });
       expect(attempts).to.have.length(1);
@@ -261,10 +224,7 @@ describe('运维场景：自动禁用 / 运营事件 / 批量恢复', () => {
         endpointId: endpoint.id,
         status: 'success'
       });
-      const result = await fastify.webhook.services.attempt.replayMissing(
-        { tenantId: TENANT },
-        { applicationId: String(application.id) }
-      );
+      const result = await fastify.webhook.services.attempt.replayMissing({ tenantId: TENANT }, { applicationId: String(application.id) });
       expect(result.replayed).to.equal(0);
     });
   });

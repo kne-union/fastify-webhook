@@ -25,15 +25,9 @@ module.exports = fp(async (fastify, options) => {
         }
       });
       for (const subscription of subscriptions) {
-        const headers = Object.assign(
-          { 'content-type': 'application/json' },
-          signHeaders({ id: generateId('mcp'), timestamp: Math.floor(Date.now() / 1000), rawBody, secret: subscription.secret })
-        );
+        const headers = Object.assign({ 'content-type': 'application/json' }, signHeaders({ id: generateId('mcp'), timestamp: Math.floor(Date.now() / 1000), rawBody, secret: subscription.secret }));
         try {
-          const response = await ctx.utils.sendHttp(
-            { method: 'POST', url: subscription.url, headers, body: rawBody },
-            { httpClient: options.httpClient, allowPrivateUrl: options.allowPrivateUrl }
-          );
+          const response = await ctx.utils.sendHttp({ method: 'POST', url: subscription.url, headers, body: rawBody }, { httpClient: options.httpClient, allowPrivateUrl: options.allowPrivateUrl });
           results.push({ eventType: event.eventType, status: response.status });
         } catch (error) {
           results.push({ eventType: event.eventType, error: error.message });
@@ -44,7 +38,7 @@ module.exports = fp(async (fastify, options) => {
   };
 
   /** 生成 Agent Skills 描述（基于事件目录） */
-  const getSkills = async (authenticatePayload) => {
+  const getSkills = async authenticatePayload => {
     const catalog = await services.eventType.getCatalog(authenticatePayload);
     return {
       skills: catalog.map(event => ({
