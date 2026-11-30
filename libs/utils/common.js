@@ -166,6 +166,27 @@ function getHeader(headers, name) {
   return key ? headers[key] : undefined;
 }
 
+const SENSITIVE_HEADER_NAME = /^(authorization|proxy-authorization|x-api-key|x-webhook-api-key)$/i;
+
+/** 落库 / 对外展示前脱敏鉴权头；出站发送仍用内存里的明文 headers */
+function redactSensitiveHeaders(headers) {
+  if (!headers || typeof headers !== 'object') {
+    return headers;
+  }
+  const next = {};
+  Object.keys(headers).forEach(key => {
+    const value = headers[key];
+    const text = value == null ? '' : String(value);
+    if (SENSITIVE_HEADER_NAME.test(key) || /^bearer\s+\S+/i.test(text)) {
+      const scheme = text.match(/^(\S+)\s+\S+/);
+      next[key] = scheme ? `${scheme[1]} ***` : '***';
+      return;
+    }
+    next[key] = value;
+  });
+  return next;
+}
+
 module.exports = {
   generateId,
   generateToken,
@@ -180,5 +201,6 @@ module.exports = {
   channelsIntersect,
   endpointMatches,
   nextThrottleTime,
-  getHeader
+  getHeader,
+  redactSensitiveHeaders
 };

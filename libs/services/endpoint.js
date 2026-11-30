@@ -30,6 +30,7 @@ module.exports = fp(async (fastify, options) => {
     if (payload.url && !options.allowPrivateUrl && utils.isPrivateUrl(payload.url)) {
       throw new Error('不允许使用私网地址作为端点 URL');
     }
+    utils.assertOutboundAuthConfig(payload.options);
     if (!payload.secret) {
       payload.secret = generateSecret();
     }
@@ -70,6 +71,9 @@ module.exports = fp(async (fastify, options) => {
     });
     if (data.url && !options.allowPrivateUrl && utils.isPrivateUrl(data.url)) {
       throw new Error('不允许使用私网地址作为端点 URL');
+    }
+    if (data.options !== undefined) {
+      utils.assertOutboundAuthConfig(data.options);
     }
     await record.save();
     return decorate(record);

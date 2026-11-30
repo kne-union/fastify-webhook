@@ -17,7 +17,7 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
     status: { type: DataTypes.ENUM('active', 'disabled', 'paused'), defaultValue: 'active', comment: '端点状态' },
     rate: { type: DataTypes.DOUBLE, comment: 'FIFO 批量大小 / 发送速率' },
     expireAt: { type: DataTypes.DATE, comment: '过期时间' },
-    options: { type: DataTypes.JSON, defaultValue: {}, comment: '扩展配置：mTLS、Basic 认证、强制 HTTPS、重试开关等' },
+    options: { type: DataTypes.JSON, defaultValue: {}, comment: '扩展配置：outboundAuth(kne-oidc)、mTLS、Basic、强制 HTTPS、重试开关等' },
     disabledReason: { type: DataTypes.STRING, comment: '自动禁用原因' },
     lastFailureAt: { type: DataTypes.DATE, comment: '最近一次失败时间' },
     firstFailureAt: { type: DataTypes.DATE, comment: '自动禁用统计窗口起点' },

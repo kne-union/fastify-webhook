@@ -10,11 +10,23 @@ module.exports = fp(async (fastify, options) => {
     return { ...data, tenantId };
   };
 
+  // 环境归属校验：只允许引用当前租户（或全局）存在的环境，避免跨租户/悬空 environmentId
+  const assertEnvironment = async (authenticatePayload, environmentId) => {
+    if (environmentId == null || environmentId === '') {
+      return;
+    }
+    const exists = await models.environment.findOne({ where: tenantWhere(authenticatePayload, { id: environmentId }) });
+    if (!exists) {
+      throw new Error('环境不存在');
+    }
+  };
+
   const create = async (authenticatePayload, data) => {
     const payload = normalize(data, authenticatePayload);
     if (!payload.name) {
       throw new Error('应用名称不能为空');
     }
+    await assertEnvironment(authenticatePayload, payload.environmentId);
     if (payload.uid) {
       const exists = await models.application.findOne({ where: tenantWhere(authenticatePayload, { uid: payload.uid }) });
       if (exists) {
@@ -36,6 +48,7 @@ module.exports = fp(async (fastify, options) => {
     if (!record) {
       throw new Error('应用不存在');
     }
+    await assertEnvironment(authenticatePayload, data.environmentId);
     const allowed = ['name', 'description', 'throttleRate', 'status', 'region', 'metadata', 'environmentId'];
     allowed.forEach(key => {
       if (data[key] !== undefined) {
@@ -85,6 +98,12 @@ module.exports = fp(async (fastify, options) => {
     }
     if (params.uid) {
       where.uid = params.uid;
+    }
+    if (params.environmentId != null && params.environmentId !== '') {
+      where.environmentId = params.environmentId;
+    }
+    if (params.region) {
+      where.region = params.region;
     }
     const { count, rows } = await models.application.findAndCountAll({ where, offset, limit, order: [['createdAt', 'DESC']] });
     return { pageData: rows, totalCount: count };

@@ -30,7 +30,7 @@ const PROVIDERS = {
 
 module.exports = fp(async (fastify, options) => {
   const ctx = fastify[options.name].context;
-  const { models, utils, pageParams, tenantWhere, services } = ctx;
+  const { models, utils, pageParams, tenantWhere, services, Op } = ctx;
 
   const listProviders = () => Object.keys(PROVIDERS);
 
@@ -98,6 +98,9 @@ module.exports = fp(async (fastify, options) => {
     const where = tenantWhere(authenticatePayload);
     if (params.type) {
       where.type = params.type;
+    }
+    if (params.name) {
+      where.name = { [Op.like]: `%${params.name}%` };
     }
     const { count, rows } = await models.ingestSource.findAndCountAll({ where, offset, limit, order: [['createdAt', 'DESC']] });
     return { pageData: rows, totalCount: count };

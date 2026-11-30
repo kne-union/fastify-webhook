@@ -300,6 +300,10 @@ describe('覆盖率补齐：Sink / Polling / Ingest / MCP / Retention', () => {
 
       const listed = await fastify.webhook.services.ingest.list(auth, { type: 'github' });
       expect(listed.totalCount).to.be.greaterThan(0);
+      const byName = await fastify.webhook.services.ingest.list(auth, { name: source.name.slice(0, 4) });
+      expect(byName.pageData.some(item => String(item.id) === String(source.id))).to.equal(true);
+      const miss = await fastify.webhook.services.ingest.list(auth, { name: '__no_such_ingest__' });
+      expect(miss.totalCount).to.equal(0);
       await fastify.webhook.services.ingest.save(auth, { id: source.id, status: 'disabled' });
       const expired = await fastify.webhook.services.ingest.expireToken(auth, { sourceId: String(source.id) });
       expect(expired.expired).to.be.greaterThan(0);

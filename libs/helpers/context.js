@@ -14,7 +14,8 @@ module.exports = fp(async (fastify, options) => {
     {},
     require('../utils/signature'),
     require('../utils/common'),
-    require('../utils/outbound')
+    require('../utils/outbound'),
+    require('../utils/outbound-auth')
   );
 
   const context = {

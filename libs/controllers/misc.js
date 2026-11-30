@@ -8,7 +8,7 @@ const TAG_TRANSFORM = 'Webhook-变换脚本';
 const TAG_OPS = 'Webhook-运维';
 
 module.exports = fp(async (fastify, options) => {
-  const { services, models } = fastify[options.name];
+  const { services } = fastify[options.name];
   const auth = request => buildAuth(options, request);
   const w = buildAuthenticate(options, 'write');
   const r = buildAuthenticate(options, 'read');
@@ -50,32 +50,40 @@ module.exports = fp(async (fastify, options) => {
       response: success('清理完成', { type: 'object', additionalProperties: true }) }
   }, async () => services.retention.cleanup());
 
-  // 环境管理
+  // 环境管理（按 tenantId 隔离；空串=全局）
   fastify.post(`${options.prefix}/environment/create`, {
     onRequest: w,
-    schema: { tags: [TAG_OPS], summary: '创建环境', description: '创建顶层隔离环境',
+    schema: { tags: [TAG_OPS], summary: '创建环境', description: '创建顶层隔离环境（写入当前租户）',
       body: { type: 'object', properties: { name: str('名称'), region: str('区域'), uid: str('外部 ID'), settings: { type: 'object' } }, required: ['name'] },
       response: success('创建成功', { type: 'object', additionalProperties: true }) }
-  }, async request => models.environment.create(request.body));
+  }, async request => services.environment.create(auth(request), request.body));
 
   fastify.get(`${options.prefix}/environment/list`, {
     onRequest: r,
-    schema: { tags: [TAG_OPS], summary: '环境列表', description: '查询全部环境' }
-  }, async () => ({ list: await models.environment.findAll() }));
+    schema: { tags: [TAG_OPS], summary: '环境列表', description: '查询当前租户下的环境' }
+  }, async request => services.environment.list(auth(request)));
 
   fastify.post(`${options.prefix}/environment/save`, {
     onRequest: w,
-    schema: { tags: [TAG_OPS], summary: '保存环境设置', description: '更新环境的重试/变换/保留/自动禁用开关',
-      body: { type: 'object', properties: { id: any('ID'), name: str('名称'), settings: { type: 'object' } }, required: ['id'] },
+    schema: { tags: [TAG_OPS], summary: '保存环境设置', description: '更新当前租户下环境的名称、区域、外部 ID 与 settings',
+      body: {
+        type: 'object',
+        properties: {
+          id: any('ID'),
+          name: str('名称'),
+          region: str('区域'),
+          uid: str('外部 ID'),
+          settings: { type: 'object' }
+        },
+        required: ['id']
+      },
       response: success('保存成功', { type: 'object', additionalProperties: true }) }
-  }, async request => {
-    const record = await models.environment.findByPk(request.body.id);
-    if (!record) {
-      throw new Error('环境不存在');
-    }
-    if (request.body.name !== undefined) record.name = request.body.name;
-    if (request.body.settings !== undefined) record.settings = request.body.settings;
-    await record.save();
-    return record;
-  });
+  }, async request => services.environment.save(auth(request), request.body));
+
+  fastify.post(`${options.prefix}/environment/remove`, {
+    onRequest: w,
+    schema: { tags: [TAG_OPS], summary: '删除环境', description: '硬删除当前租户下的环境；若仍有应用绑定则拒绝',
+      body: { type: 'object', properties: { id: any('ID') }, required: ['id'] },
+      response: empty() }
+  }, async request => services.environment.remove(auth(request), request.body));
 });

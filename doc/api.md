@@ -8,17 +8,17 @@
 
 | 方法 | 路径 | 说明 | 主要参数 |
 |---|---|---|---|
-| POST | `/application/create` | 创建应用，可用 `uid` 映射业务客户 ID | `name`（必填）、`uid`、`description`、`throttleRate`、`region`、`metadata` |
-| POST | `/application/save` | 更新应用配置，仅白名单字段生效 | `id`（必填）、`name`、`description`、`throttleRate`、`status`、`region`、`metadata` |
+| POST | `/application/create` | 创建应用，可用 `uid` 映射业务客户 ID；`environmentId` 必须是当前租户下的环境，否则报「环境不存在」 | `name`（必填）、`uid`、`description`、`throttleRate`、`region`、`environmentId`、`metadata` |
+| POST | `/application/save` | 更新应用配置，仅白名单字段生效；变更 `environmentId` 时同样校验环境归属 | `id`（必填）、`name`、`description`、`throttleRate`、`status`、`region`、`environmentId`、`metadata` |
 | POST | `/application/remove` | 删除应用及其下所有端点 | `id`（必填） |
-| GET | `/application/list` | 分页查询应用 | `name`、`uid`、`status`、`currentPage`、`perPage` |
+| GET | `/application/list` | 分页查询应用 | `name`、`uid`、`status`、`environmentId`、`region`、`currentPage`、`perPage` |
 | GET | `/application/detail` | 按 ID 或 `uid` 查询应用 | `id`、`uid` |
 
 #### 端点管理
 
 | 方法 | 路径 | 说明 | 主要参数 |
 |---|---|---|---|
-| POST | `/endpoint/create` | 创建端点，自动生成签名密钥（仅创建时明文返回） | `applicationId`、`name`、`url`（必填）、`eventTypes`、`channels`、`kind`、`direction`、`headers`、`throttleRate`、`metadata` |
+| POST | `/endpoint/create` | 创建端点，自动生成签名密钥（仅创建时明文返回） | `applicationId`、`name`、`url`（必填）、`eventTypes`、`channels`、`kind`、`direction`、`headers`、`throttleRate`、`options`（可含 `outboundAuth: { type: 'kne-oidc', resource, scope }`）、`metadata` |
 | POST | `/endpoint/save` | 更新端点配置 | `id`（必填）、上述可编辑字段 |
 | POST | `/endpoint/remove` | 删除端点及其变换脚本与 Polling 凭证 | `id`（必填） |
 | POST | `/endpoint/set-status` | 启用 / 禁用 / 暂停端点，启用时重置失败统计 | `id`、`status`、`reason` |
@@ -68,7 +68,7 @@
 | POST | `/ingest/source/create` | 创建 Source，生成 `ingestUrl` 与初始 token | `name`（必填）、`type`（必填）、`config`、`destinations`、`transformation` |
 | POST | `/ingest/source/save` | 更新 Source 配置 | `id`（必填）及上述可编辑字段 |
 | POST | `/ingest/source/remove` | 删除 Source 及全部 token | `id`（必填） |
-| GET | `/ingest/source/list` | 分页查询 Source | `type`、`currentPage`、`perPage` |
+| GET | `/ingest/source/list` | 分页查询 Source | `name`、`type`、`currentPage`、`perPage` |
 | POST | `/ingest/token/rotate` | 轮换 token，旧 token 保留 24 小时 | `sourceId`（必填） |
 | POST | `/ingest/token/expire` | 使指定版本 token 立即失效 | `sourceId`、`version` |
 
@@ -90,6 +90,7 @@
 
 | 方法 | 路径 | 说明 | 主要参数 |
 |---|---|---|---|
+| GET | `/polling-endpoint/list` | 分页查询 polling 端点（等价 `endpoint/list?kind=polling`） | `name`、`applicationId`、`status`、`currentPage`、`perPage` |
 | POST | `/polling-endpoint/credentials` | 生成唯一拉取 URL 与 API Key（仅此一次明文） | `endpointId`（必填） |
 | GET | `/polling/:token` | consumer 拉取一批消息 | 请求头 `x-webhook-api-key`；查询 `consumerId`、`batchSize` |
 | POST | `/polling/:token/commit` | 提交消费成功后的 offset | `consumerId`、`offset` |
@@ -116,10 +117,11 @@
 
 | 方法 | 路径 | 说明 | 主要参数 |
 |---|---|---|---|
-| POST | `/environment/create` | 创建隔离环境 | `name`、`settings` |
-| GET | `/environment/list` | 查询全部环境 | 无 |
-| POST | `/environment/save` | 更新重试 / 变换 / 保留 / 自动禁用开关 | `id`、`settings` |
-| POST | `/scheduler/tick` | 手动触发一次到期重试调度 | 无 |
+| POST | `/environment/create` | 创建隔离环境（写入当前租户） | `name`、`region`、`uid`、`settings` |
+| GET | `/environment/list` | 查询当前租户下的环境 | 无 |
+| POST | `/environment/save` | 更新当前租户下环境的名称 / 区域 / 外部 ID / settings | `id`、`name`、`region`、`uid`、`settings` |
+| POST | `/environment/remove` | 硬删除当前租户下环境；有关联应用时拒绝 | `id` |
+| POST | `/scheduler/tick` | 手动触发一次到期重试调度（含回收超时 `sending`） | 无 |
 | POST | `/retention/cleanup` | 清理过期 payload、幂等键与会话 | 无 |
 
 #### 自定义域名

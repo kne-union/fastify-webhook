@@ -101,4 +101,90 @@ describe('应用与端点 CRUD', () => {
     });
     expect(response.statusCode).to.be.greaterThanOrEqual(400);
   });
+
+  it('环境 save 接受 region/uid；有关联应用时硬删拒绝，无关联可删', async () => {
+    const created = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/environment/create',
+      payload: { name: '预发', region: 'cn-east', uid: 'env_staging' }
+    });
+    expect(created.statusCode).to.equal(200);
+    expect(created.json().tenantId).to.equal('tenant_test');
+    const envId = created.json().id;
+
+    const saved = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/environment/save',
+      payload: { id: envId, name: '预发改', region: 'cn-north', uid: 'env_staging_v2', settings: { autoDisable: false } }
+    });
+    expect(saved.statusCode).to.equal(200);
+    expect(saved.json()).to.include({ name: '预发改', region: 'cn-north', uid: 'env_staging_v2' });
+    expect(saved.json().settings?.autoDisable).to.equal(false);
+
+    await fastify.webhook.services.application.create(
+      { tenantId: 'tenant_test' },
+      { name: '绑环境应用', uid: 'cus_env_bound', environmentId: envId }
+    );
+    const blocked = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/environment/remove',
+      payload: { id: envId }
+    });
+    expect(blocked.statusCode).to.be.greaterThanOrEqual(400);
+
+    const emptyEnv = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/environment/create',
+      payload: { name: '可删环境', region: 'default', uid: 'env_deletable' }
+    });
+    const removed = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/environment/remove',
+      payload: { id: emptyEnv.json().id }
+    });
+    expect(removed.statusCode).to.equal(200);
+    const list = await fastify.inject({ method: 'GET', url: '/api/v1/webhook/environment/list' });
+    expect(list.json().list.some(item => item.uid === 'env_deletable')).to.equal(false);
+  });
+
+  it('polling-endpoint/list 返回 kind=polling 端点', async () => {
+    const app = await fastify.webhook.services.application.create({ tenantId: 'tenant_test' }, { name: '轮询应用', uid: 'cus_poll' });
+    await fastify.webhook.services.endpoint.create(
+      { tenantId: 'tenant_test' },
+      { applicationId: String(app.id), name: '轮询端点', kind: 'polling', url: 'https://example.com/poll' }
+    );
+    await fastify.webhook.services.endpoint.create(
+      { tenantId: 'tenant_test' },
+      { applicationId: String(app.id), name: '普通端点', url: 'https://example.com/hooks' }
+    );
+    const response = await fastify.inject({ method: 'GET', url: '/api/v1/webhook/polling-endpoint/list?perPage=50' });
+    expect(response.statusCode).to.equal(200);
+    const body = response.json();
+    expect(body.pageData.every(item => item.kind === 'polling')).to.equal(true);
+    expect(body.pageData.some(item => item.name === '轮询端点')).to.equal(true);
+    expect(body.pageData.some(item => item.name === '普通端点')).to.equal(false);
+  });
+
+  it('ingest/source/list 支持 name 关键字过滤（querystring 未被 schema 丢弃）', async () => {
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/ingest/source/create',
+      payload: { name: 'GitHub 入站', type: 'github', uid: 'ing_github' }
+    });
+    const created = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/ingest/source/create',
+      payload: { name: 'Stripe 入站', type: 'stripe', uid: 'ing_stripe' }
+    });
+    expect(created.statusCode).to.equal(200);
+
+    const hit = await fastify.inject({ method: 'GET', url: '/api/v1/webhook/ingest/source/list?name=GitHub&perPage=50' });
+    expect(hit.statusCode).to.equal(200);
+    const hitBody = hit.json();
+    expect(hitBody.pageData.length).to.equal(1);
+    expect(hitBody.pageData[0].uid).to.equal('ing_github');
+
+    const miss = await fastify.inject({ method: 'GET', url: '/api/v1/webhook/ingest/source/list?name=__no_such__&perPage=50' });
+    expect(miss.json().totalCount).to.equal(0);
+  });
 });
