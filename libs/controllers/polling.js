@@ -20,6 +20,28 @@ module.exports = fp(async (fastify, options) => {
       response: success('生成成功', { type: 'object', properties: { url: str('拉取 URL'), apiKey: str('API Key') } }) }
   }, async request => services.polling.createCredentials(auth(request), request.body.endpointId));
 
+  // 管理台列表：复用 endpoint.list，固定 kind=polling
+  fastify.get(`${options.prefix}/polling-endpoint/list`, {
+    onRequest: r,
+    schema: {
+      tags: [TAG],
+      summary: 'Polling 端点列表',
+      description: '分页查询 kind=polling 的端点',
+      querystring: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: '名称关键字' },
+          applicationId: any('应用 ID'),
+          status: { type: 'string', description: '状态' },
+          currentPage: { type: 'number', description: '页码' },
+          perPage: { type: 'number', description: '每页条数' }
+        }
+      }
+    }
+  }, async request =>
+    services.endpoint.list(auth(request), Object.assign({}, request.query, { kind: 'polling' }))
+  );
+
   fastify.get(`${publicPrefix}/polling/:token`, {
     schema: { tags: [TAG], summary: 'Polling 拉取', description: 'consumer 凭 token/apiKey/consumerId 拉取消息',
       querystring: { type: 'object', properties: { consumerId: { type: 'string', description: '稳定 consumer ID' }, batchSize: { type: 'number' } }, required: ['consumerId'] } }

@@ -11,7 +11,8 @@ const {
   parseRetryAfter,
   parseDeliveryControl,
   isSuccessStatus,
-  getHeader
+  getHeader,
+  redactSensitiveHeaders
 } = require('../utils/common');
 const { signHeaders } = require('../utils/signature');
 const { assertOutboundUrl, sendHttp } = require('../utils/outbound');
@@ -20,18 +21,38 @@ module.exports = fp(async (fastify, options) => {
   const ctx = fastify[options.name].context;
   const { models, utils, services, Op } = ctx;
 
-  /** 构造出站请求（签名 + 变换后 payload） */
+  /** 解析 kne-oidc / 自定义出站 access_token（返回字符串；未配置返回 null） */
+  const resolveAccessToken = async params => {
+    if (typeof options.getOutboundAccessToken === 'function') {
+      return options.getOutboundAccessToken(params);
+    }
+    const oidc = options.oidc || fastify.oidc;
+    if (oidc?.serviceClient?.getServiceToken) {
+      return oidc.serviceClient.getServiceToken({
+        resource: params.resource,
+        scope: params.scope
+      });
+    }
+    return null;
+  };
+
+  /** 构造出站请求（HMAC 签名 + 可选 kne-oidc Bearer + 变换后 payload） */
   const buildRequest = async (attempt, message, endpoint, transformed) => {
     const rawBody = transformed?.body != null ? transformed.body : (attempt.requestBody || message.rawBody || '{}');
     const id = attempt.webhookId || message.uid || message.id?.toString();
     const timestamp = Math.floor(Date.now() / 1000);
-    const headers = Object.assign(
+    let headers = Object.assign(
       {},
       endpoint.headers || {},
       { 'content-type': 'application/json' },
       signHeaders({ id, timestamp, rawBody, secret: endpoint.secret }),
       transformed?.headers || {}
     );
+    headers = await utils.applyOutboundAuth({
+      endpoint,
+      headers,
+      resolveAccessToken
+    });
     return {
       method: transformed?.method || 'POST',
       url: transformed?.url || endpoint.url,
@@ -58,17 +79,35 @@ module.exports = fp(async (fastify, options) => {
     return affected > 0;
   };
 
+  const releaseClaim = async attempt => {
+    // FIFO 未轮到等场景：把抢占改回可调度状态，避免卡在 sending
+    attempt.status = Number(attempt.retryCount) > 0 ? 'retrying' : 'pending';
+    attempt.startAt = null;
+    await attempt.save();
+  };
+
   /**
    * 执行一次投递尝试。
    * @param {string} tenantId
    * @param {number} attemptId
-   * @param {object} [override] 覆盖项（如 skipTransform）
+   * @param {object} [override] 覆盖项（如 skipTransform、alreadyClaimed）
    */
   const dispatch = async (tenantId, attemptId, override = {}) => {
     const attempt = await models.attempt.findOne({ where: { tenantId, id: attemptId } });
-    if (!attempt || !['pending', 'retrying'].includes(attempt.status)) {
+    if (!attempt) {
       return { skipped: true };
     }
+
+    // 先原子抢占再投递，避免多实例在 throttle/fifo 窗口内重复出站
+    if (!override.alreadyClaimed) {
+      if (!(await claimAttempt(tenantId, attemptId))) {
+        return { skipped: true, reason: 'claimed-by-other' };
+      }
+      await attempt.reload();
+    } else if (attempt.status !== 'sending') {
+      return { skipped: true, reason: 'not-sending' };
+    }
+
     const message = await models.message.findOne({ where: { tenantId, id: attempt.messageId } });
     const endpoint = await models.endpoint.findOne({ where: { tenantId, id: attempt.endpointId } });
     if (!message || !endpoint) {
@@ -94,14 +133,10 @@ module.exports = fp(async (fastify, options) => {
     if (endpoint.kind === 'fifo' && services.fifo) {
       const canProceed = await services.fifo.acquire(attempt);
       if (!canProceed) {
+        await releaseClaim(attempt);
         return { skipped: true, reason: 'fifo-waiting' };
       }
     }
-
-    if (!(await claimAttempt(tenantId, attemptId))) {
-      return { skipped: true, reason: 'claimed-by-other' };
-    }
-    await attempt.reload();
 
     const startAt = attempt.startAt || new Date();
     attempt.retryCount = attempt.retryCount || 0;
@@ -137,15 +172,16 @@ module.exports = fp(async (fastify, options) => {
       }
     }
 
-    const request = await buildRequest(attempt, message, endpoint, transformed);
-    attempt.requestHeaders = request.headers;
-    attempt.requestBody = request.body;
-    attempt.transformedBody = request.body;
-    await attempt.save();
-
     let response;
     let error = null;
+    let request = null;
     try {
+      request = await buildRequest(attempt, message, endpoint, transformed);
+      // 明文 Bearer 只用于发送；落库脱敏，避免 attempt 详情泄露 access_token
+      attempt.requestHeaders = redactSensitiveHeaders(request.headers);
+      attempt.requestBody = request.body;
+      attempt.transformedBody = request.body;
+      await attempt.save();
       // 投递前（含变换改写后的 URL）再次做 SSRF 校验
       assertOutboundUrl(request.url, { allowPrivateUrl: options.allowPrivateUrl });
       response = await sendHttp(
@@ -269,8 +305,48 @@ module.exports = fp(async (fastify, options) => {
     }
   };
 
-  /** 调度器 tick：取出所有到期的 attempt 执行 */
+  /**
+   * 回收卡死的 sending：进程崩溃或长时间卡在 throttle 后，否则永远不会再被 runDue 扫到。
+   * 置回 retrying，并立刻可调度（nextAttemptAt=now）。
+   */
+  const reclaimStaleSending = async (limit = 100) => {
+    const timeoutMs = Number(options.staleSendingTimeoutMs);
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      return { reclaimed: 0 };
+    }
+    const cutoff = new Date(Date.now() - timeoutMs);
+    const stale = await models.attempt.findAll({
+      where: {
+        status: 'sending',
+        startAt: { [Op.lte]: cutoff }
+      },
+      attributes: ['id'],
+      limit,
+      order: [['startAt', 'ASC']]
+    });
+    if (!stale.length) {
+      return { reclaimed: 0 };
+    }
+    const now = new Date();
+    const [affected] = await models.attempt.update(
+      {
+        status: 'retrying',
+        startAt: null,
+        nextAttemptAt: now
+      },
+      {
+        where: {
+          id: { [Op.in]: stale.map(item => item.id) },
+          status: 'sending'
+        }
+      }
+    );
+    return { reclaimed: affected };
+  };
+
+  /** 调度器 tick：先回收过期 sending，再取出到期 attempt，先 claim 再 dispatch（多实例安全） */
   const runDue = async (limit = 100) => {
+    const stale = await reclaimStaleSending(limit);
     const due = await models.attempt.findAll({
       where: {
         status: { [Op.in]: ['pending', 'retrying'] },
@@ -281,9 +357,13 @@ module.exports = fp(async (fastify, options) => {
     });
     const results = [];
     for (const attempt of due) {
-      results.push(await dispatch(attempt.tenantId, attempt.id));
+      if (!(await claimAttempt(attempt.tenantId, attempt.id))) {
+        results.push({ skipped: true, reason: 'claimed-by-other' });
+        continue;
+      }
+      results.push(await dispatch(attempt.tenantId, attempt.id, { alreadyClaimed: true }));
     }
-    return { processed: results.length, results };
+    return { processed: results.length, results, reclaimed: stale.reclaimed };
   };
 
   fastify[options.name].services.delivery = {
@@ -292,6 +372,7 @@ module.exports = fp(async (fastify, options) => {
     buildRequest,
     finalizeMessage,
     claimAttempt,
+    reclaimStaleSending,
     RETRY_SCHEDULE
   };
 });

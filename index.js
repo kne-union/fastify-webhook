@@ -15,6 +15,8 @@ module.exports = fp(
         transformTimeout: 1000,
         schedulerInterval: 1000,
         schedulerBatchSize: 100,
+        // claim 后卡在 sending（崩溃 / 限流等待）超过该时长则回收为 retrying
+        staleSendingTimeoutMs: 5 * 60 * 1000,
         autoDisable: true,
         allowPrivateUrl: false,
         timestampTolerance: 5 * 60 * 1000,
@@ -22,7 +24,10 @@ module.exports = fp(
         autoUpgrade: false,
         getTenantId: request => request.tenantId || request.tenantUserInfo?.tenantId || request.userInfo?.tenantId || '',
         getAuthenticate: () => [],
-        onInbound: null
+        onInbound: null,
+        // kne-oidc 出站 Bearer：优先本函数；否则用 fastify.oidc.serviceClient.getServiceToken
+        getOutboundAccessToken: null,
+        oidc: null
       },
       rawOptions
     );

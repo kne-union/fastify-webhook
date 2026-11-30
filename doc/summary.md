@@ -57,6 +57,8 @@ fastify.register(require('@kne/fastify-webhook'), {
 | `autoUpgrade` | boolean | `false` | 为 `true` 时启动执行 `sequelize.sync({ alter: true })`；生产默认关闭，改表走迁移 |
 | `getAuthenticate` | function | 返回空数组 | 按 `read` / `write` 返回 onRequest 钩子数组 |
 | `onInbound` | function | `null` | 入站消息业务处理器 |
+| `getOutboundAccessToken` | function | `null` | `async ({ resource, scope, endpoint }) => accessToken`；优先于自动探测的 `fastify.oidc` |
+| `oidc` | object | `null` | 显式传入的 oidc 命名空间；缺省用 `fastify.oidc.serviceClient.getServiceToken` |
 | `httpClient` | object | 未设置 | 出站 HTTP 客户端；默认使用全局 `fetch`。测试可注入 `{ inject }` 或 `{ request }`，**不会**回退到 `fastify.inject` |
 | `autoDisable` | boolean | `true` | 是否启用端点连续失败自动禁用 |
 | `allowPrivateUrl` | boolean | `false` | 是否允许投递到私网地址（SSRF 防护开关） |
@@ -65,6 +67,7 @@ fastify.register(require('@kne/fastify-webhook'), {
 | `timestampTolerance` | number | `300000` | 签名时间戳容差（毫秒） |
 | `schedulerInterval` | number | `1000` | 调度器轮询间隔（毫秒） |
 | `schedulerBatchSize` | number | `100` | 调度器每批处理的待投递记录数 |
+| `staleSendingTimeoutMs` | number | `300000` | 卡在 `sending` 超过此时长（默认 5 分钟）的 attempt 在下次 tick 回收为 `retrying`，避免崩溃/限流等待后永久卡住 |
 
 ### 租户作用域
 
@@ -109,9 +112,10 @@ fastify.register(require('@kne/fastify-webhook'), {
 2. 插件按 `applicationId` 查找该应用下所有 `active` 端点
 3. 按事件类型与 channels 规则过滤出匹配端点
 4. 为每个端点创建一条 `pending` 的 Attempt
-5. 调度器按 `nextAttemptAt` 拉取待投递记录，执行变换脚本后发出 HTTP 请求
-6. 30 秒内返回 2xx 视为成功；否则按重试计划安排下次尝试
-7. 重试耗尽后消息标记 `failed`，并触发运营 webhook `message.attempt.exhausted`
+5. 调度器先回收超时的 `sending`（`staleSendingTimeoutMs`），再按 `nextAttemptAt` 拉取待投递记录，经原子 `claimAttempt`（`pending`/`retrying` → `sending`）抢占后再执行变换并发出 HTTP；多实例下未抢到的跳过，避免重复投递（默认附带 Standard Webhooks HMAC 签名）
+6. 端点可配置 `options.outboundAuth.type = 'kne-oidc'`：投递前通过 `fastify.oidc.serviceClient.getServiceToken`（或插件选项 `getOutboundAccessToken`）取得 access_token，**大小写不敏感覆盖**已有 Authorization 头后写入 `Authorization: Bearer …`，与 HMAC 并存；`resource` 为必填 audience。落库的 `attempt.requestHeaders` 会对 Authorization 等鉴权头脱敏（`Bearer ***`），明文仅用于当次出站
+7. 30 秒内返回 2xx 视为成功；否则按重试计划安排下次尝试
+8. 重试耗尽后消息标记 `failed`，并触发运营 webhook `message.attempt.exhausted`
 
 ### 重试计划
 
@@ -153,6 +157,23 @@ await fastify.webhook.services.endpoint.create(
   { applicationId: String(app.id), name: '主端点', url: 'https://acme.com/hooks', eventTypes: ['invoice.paid'] }
 );
 
+// 投递到 kne 资源服务：HMAC + OIDC client_credentials Bearer
+await fastify.webhook.services.endpoint.create(
+  { tenantId: 'tenant_1' },
+  {
+    applicationId: String(app.id),
+    name: 'kne子应用',
+    url: 'https://b.example.com/api/hooks',
+    options: {
+      outboundAuth: {
+        type: 'kne-oidc',
+        resource: 'https://b.example.com/api',
+        scope: 'api'
+      }
+    }
+  }
+);
+
 // 发送消息（含幂等）
 await fastify.webhook.services.message.create(
   { tenantId: 'tenant_1' },
@@ -175,5 +196,6 @@ const portal = await fastify.webhook.authentication.appPortalAccess('cus_123', {
 - 出站 URL 默认禁止私网地址（创建端点、运营订阅、**每次投递前含变换改写后的 URL** 均校验）；确需内网投递时设置 `allowPrivateUrl: true`
 - 入站验签必须读取原始请求体，JSON 解析后重新序列化会破坏签名
 - 投递语义为 at-least-once，消费端应使用 `webhook-id` 做幂等去重
+- kne-oidc 出站依赖宿主已配置的 serviceClient（或自备 `getOutboundAccessToken`）；对端须用 `fastify.oidc.verifier.verifyAccessToken` 校验 audience / scope
 - 租户身份由宿主鉴权后通过 `getTenantId` 注入，插件不校验租户合法性
 - 变换脚本运行在 `vm` 隔离沙箱，禁止访问 `require`、网络与文件系统

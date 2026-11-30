@@ -50,6 +50,51 @@ describe('租户作用域：全局与租户共用一套实现', () => {
     expect(t2List.pageData.map(item => item.uid)).to.deep.equal(['scope_t2']);
   });
 
+  it('环境按租户隔离：跨租户不可 list/save', async () => {
+    fastify = await buildApp({ tenantId: '' });
+    const services = fastify.webhook.services;
+
+    const envT1 = await services.environment.create({ tenantId: 't1' }, { name: 'env-t1', uid: 'env_t1' });
+    const envT2 = await services.environment.create({ tenantId: 't2' }, { name: 'env-t2', uid: 'env_t2' });
+    expect(envT1.tenantId).to.equal('t1');
+    expect(envT2.tenantId).to.equal('t2');
+
+    const t1List = await services.environment.list({ tenantId: 't1' });
+    const t2List = await services.environment.list({ tenantId: 't2' });
+    expect(t1List.list.map(item => item.uid)).to.deep.equal(['env_t1']);
+    expect(t2List.list.map(item => item.uid)).to.deep.equal(['env_t2']);
+
+    try {
+      await services.environment.save({ tenantId: 't1' }, { id: envT2.id, name: 'hacked' });
+      expect.fail('应该抛出错误');
+    } catch (error) {
+      expect(error.message).to.include('环境不存在');
+    }
+  });
+
+  it('应用列表可按 environmentId / region 过滤', async () => {
+    fastify = await buildApp({ tenantId: 'tenant_test' });
+    const services = fastify.webhook.services;
+    const envA = await services.environment.create({ tenantId: 'tenant_test' }, { name: 'aaa', uid: 'env_aaa', region: 'r1' });
+    const envB = await services.environment.create({ tenantId: 'tenant_test' }, { name: 'bbb', uid: 'env_bbb', region: 'r2' });
+    await services.application.create(
+      { tenantId: 'tenant_test' },
+      { name: 'a1', uid: 'app_env_a', environmentId: envA.id, region: 'r1' }
+    );
+    await services.application.create(
+      { tenantId: 'tenant_test' },
+      { name: 'a2', uid: 'app_env_b', environmentId: envB.id, region: 'r2' }
+    );
+
+    const filtered = await services.application.list({ tenantId: 'tenant_test' }, { environmentId: envA.id });
+    expect(filtered.totalCount).to.equal(1);
+    expect(filtered.pageData[0].uid).to.equal('app_env_a');
+
+    const byRegion = await services.application.list({ tenantId: 'tenant_test' }, { region: 'r2' });
+    expect(byRegion.totalCount).to.equal(1);
+    expect(byRegion.pageData[0].uid).to.equal('app_env_b');
+  });
+
   it('事件目录租户记录优先，缺失时回退全局', async () => {
     fastify = await buildApp({ tenantId: '' });
     const services = fastify.webhook.services;
@@ -119,5 +164,34 @@ describe('租户作用域：全局与租户共用一套实现', () => {
     expect(result.status).to.equal('received');
     const inbox = await fastify.webhook.models.inbox.findOne({ where: { webhookId: 'evt_tenant_inbound' } });
     expect(inbox.tenantId).to.equal('t1');
+  });
+
+  it('应用只能绑定本租户存在的环境，跨租户或不存在的 environmentId 被拒绝', async () => {
+    fastify = await buildApp({ tenantId: '' });
+    const services = fastify.webhook.services;
+
+    const envT1 = await services.environment.create({ tenantId: 't1' }, { name: '租户一环境', uid: 'env_t1' });
+    const envT2 = await services.environment.create({ tenantId: 't2' }, { name: '租户二环境', uid: 'env_t2' });
+
+    const app = await services.application.create({ tenantId: 't1' }, { name: '带环境应用', environmentId: String(envT1.id) });
+    expect(app.environmentId).to.equal(String(envT1.id));
+
+    let createError;
+    try {
+      await services.application.create({ tenantId: 't1' }, { name: '越权环境应用', environmentId: String(envT2.id) });
+    } catch (error) {
+      createError = error;
+    }
+    expect(createError).to.be.an('error');
+    expect(createError.message).to.equal('环境不存在');
+
+    let saveError;
+    try {
+      await services.application.save({ tenantId: 't1' }, { id: String(app.id), environmentId: String(envT2.id) });
+    } catch (error) {
+      saveError = error;
+    }
+    expect(saveError).to.be.an('error');
+    expect(saveError.message).to.equal('环境不存在');
   });
 });

@@ -27,6 +27,7 @@ module.exports = fp(async (fastify, options) => {
           description: { type: 'string', description: '描述' },
           throttleRate: { type: 'number', description: '应用级限流 messages/sec' },
           region: { type: 'string', description: '数据驻留区域' },
+          environmentId: any('所属环境 ID'),
           metadata: { type: 'object', description: '扩展元数据' }
         },
         required: ['name']
@@ -39,7 +40,7 @@ module.exports = fp(async (fastify, options) => {
     onRequest: getAuthenticate(),
     schema: {
       tags: [TAG], summary: '保存应用', description: '更新应用配置，白名单字段之外的属性不会被修改',
-      body: { type: 'object', additionalProperties: true, properties: { id: any('应用 ID'), name: { type: 'string' }, description: { type: 'string' }, throttleRate: { type: 'number' }, status: { type: 'string' }, region: { type: 'string' }, metadata: { type: 'object' } }, required: ['id'] },
+      body: { type: 'object', additionalProperties: true, properties: { id: any('应用 ID'), name: { type: 'string' }, description: { type: 'string' }, throttleRate: { type: 'number' }, status: { type: 'string' }, region: { type: 'string' }, environmentId: any('所属环境 ID'), metadata: { type: 'object' } }, required: ['id'] },
       response: success('保存成功', application)
     }
   }, async request => services.application.save(auth(request), request.body));
@@ -57,7 +58,18 @@ module.exports = fp(async (fastify, options) => {
     onRequest: getReadAuthenticate(),
     schema: {
       tags: [TAG], summary: '应用列表', description: '分页查询应用，支持名称模糊搜索与状态过滤',
-      querystring: { type: 'object', properties: { name: { type: 'string', description: '名称关键字' }, uid: { type: 'string', description: '外部 ID' }, status: { type: 'string', description: '状态' }, currentPage: { type: 'number', description: '页码' }, perPage: { type: 'number', description: '每页条数' } } },
+      querystring: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: '名称关键字' },
+          uid: { type: 'string', description: '外部 ID' },
+          status: { type: 'string', description: '状态' },
+          environmentId: any('所属环境 ID'),
+          region: { type: 'string', description: '数据驻留区域' },
+          currentPage: { type: 'number', description: '页码' },
+          perPage: { type: 'number', description: '每页条数' }
+        }
+      },
       response: success('查询成功', applicationList)
     }
   }, async request => services.application.list(auth(request), request.query));

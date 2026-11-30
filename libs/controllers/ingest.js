@@ -41,7 +41,16 @@ module.exports = fp(async (fastify, options) => {
   fastify.get(`${options.prefix}/ingest/source/list`, {
     onRequest: r,
     schema: { tags: [TAG], summary: 'Ingest Source 列表', description: '分页查询 Source',
-      querystring: { type: 'object', properties: { type: str('Provider 类型'), currentPage: { type: 'number' }, perPage: { type: 'number' } } } }
+      querystring: {
+        type: 'object',
+        properties: {
+          name: str('名称关键字'),
+          type: str('Provider 类型'),
+          currentPage: { type: 'number' },
+          perPage: { type: 'number' }
+        }
+      }
+    }
   }, async request => services.ingest.list(auth(request), request.query));
 
   fastify.post(`${options.prefix}/ingest/token/rotate`, {
