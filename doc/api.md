@@ -1,3 +1,240 @@
-| 属性名 | 说明 | 类型 | 默认值 |
-|-----|----|----|-----|
-|     |    |    |     |
+### HTTP 接口 (API)
+
+管理接口基础路径：`/api/v1/webhook`（由 `options.prefix` 配置）。公共接口基础路径：`/api/v1/webhook`（由 `options.publicPrefix` 配置，免管理鉴权）。
+
+管理接口按 `read` / `write` 两类鉴权，由 `options.getAuthenticate` 返回的 onRequest 钩子控制；租户 ID 由 `options.getTenantId(request)` 注入，缺省为空字符串表示全局作用域。所有列表接口返回 `{ pageData, totalCount }`。
+
+#### 应用管理
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/application/create` | 创建应用，可用 `uid` 映射业务客户 ID | `name`（必填）、`uid`、`description`、`throttleRate`、`region`、`metadata` |
+| POST | `/application/save` | 更新应用配置，仅白名单字段生效 | `id`（必填）、`name`、`description`、`throttleRate`、`status`、`region`、`metadata` |
+| POST | `/application/remove` | 删除应用及其下所有端点 | `id`（必填） |
+| GET | `/application/list` | 分页查询应用 | `name`、`uid`、`status`、`currentPage`、`perPage` |
+| GET | `/application/detail` | 按 ID 或 `uid` 查询应用 | `id`、`uid` |
+
+#### 端点管理
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/endpoint/create` | 创建端点，自动生成签名密钥（仅创建时明文返回） | `applicationId`、`name`、`url`（必填）、`eventTypes`、`channels`、`kind`、`direction`、`headers`、`throttleRate`、`metadata` |
+| POST | `/endpoint/save` | 更新端点配置 | `id`（必填）、上述可编辑字段 |
+| POST | `/endpoint/remove` | 删除端点及其变换脚本与 Polling 凭证 | `id`（必填） |
+| POST | `/endpoint/set-status` | 启用 / 禁用 / 暂停端点，启用时重置失败统计 | `id`、`status`、`reason` |
+| POST | `/endpoint/rotate-secret` | 轮换签名密钥，返回新明文密钥（仅此一次） | `id`（必填） |
+| GET | `/endpoint/list` | 分页查询端点 | `applicationId`、`status`、`kind`、`direction`、`currentPage`、`perPage` |
+| GET | `/endpoint/detail` | 按 ID 或 `uid` 查询端点 | `id`、`uid` |
+| POST | `/endpoint/test` | 向指定端点发送测试事件 | `applicationId`、`eventType`、`payload` |
+
+#### 消息管理
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/message/create` | 创建消息并按事件类型 / channels 扇出；支持 `Idempotency-Key` 请求头 | `applicationId`（必填）、`type`（必填）、`uid`、`eventId`、`channels`、`payload`、`payloadRetentionPeriod`、`region`、`metadata` |
+| POST | `/message/create-batch` | 批量创建消息 | `messages`（数组，必填） |
+| GET | `/message/list` | 分页查询消息 | `applicationId`、`type`、`status`、`eventId`、`startTime`、`endTime`、`currentPage`、`perPage` |
+| GET | `/message/detail` | 按 ID / `uid` / `eventId` 查询消息 | `id`、`uid`、`eventId` |
+
+#### 投递尝试
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| GET | `/attempt/list` | 分页查询投递尝试记录 | `messageId`、`endpointId`、`status`、`currentPage`、`perPage` |
+| GET | `/attempt/detail` | 查询单次投递记录 | `id`（必填） |
+| POST | `/attempt/resend` | 重放单条投递，沿用原 `webhook-id` | `id`（必填） |
+| POST | `/attempt/recover-failed` | 按时间与应用批量恢复失败消息 | `startTime`、`applicationId` |
+| POST | `/attempt/replay-missing` | 补发从未投递到任何端点的消息 | `startTime`、`applicationId` |
+
+#### 事件类型与事件目录
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/event-type/create` | 创建事件类型及 Schema 与示例 | `name`、`description`、`schema`、`example`、`groupName`、`featureFlags` |
+| POST | `/event-type/save` | 更新事件类型定义 | `id`（必填）及上述可编辑字段 |
+| POST | `/event-type/remove` | 删除事件类型 | `id`（必填） |
+| POST | `/event-type/copy` | 把全局事件目录复制到当前租户作用域 | `id`（必填） |
+| GET | `/event-type/list` | 分页查询事件类型 | `name`、`currentPage`、`perPage` |
+| GET | `/event-type/schema` | 按名称获取单个事件 Schema | `name`（必填） |
+| GET | `/event-type/catalog` | 公开事件目录，按 featureFlags 过滤 | `featureFlags` |
+| POST | `/event-type/import-openapi` | 从 OpenAPI 文档的 `webhooks` / `x-webhooks` 段导入 | `url` 或 `document` |
+| POST | `/event-type/generate-sdk` | 基于事件 Schema 生成 TypeScript 类型定义 | `eventTypes` |
+
+#### Ingest
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| GET | `/ingest/providers` | 列出支持的 Provider 类型 | 无 |
+| POST | `/ingest/source/create` | 创建 Source，生成 `ingestUrl` 与初始 token | `name`（必填）、`type`（必填）、`config`、`destinations`、`transformation` |
+| POST | `/ingest/source/save` | 更新 Source 配置 | `id`（必填）及上述可编辑字段 |
+| POST | `/ingest/source/remove` | 删除 Source 及全部 token | `id`（必填） |
+| GET | `/ingest/source/list` | 分页查询 Source | `type`、`currentPage`、`perPage` |
+| POST | `/ingest/token/rotate` | 轮换 token，旧 token 保留 24 小时 | `sourceId`（必填） |
+| POST | `/ingest/token/expire` | 使指定版本 token 立即失效 | `sourceId`、`version` |
+
+#### Stream / Sink
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/stream/create` | 创建事件流 | `name`、`uid`、`description` |
+| POST | `/stream/save` | 更新 Stream 配置 | `id` 及上述可编辑字段 |
+| POST | `/stream/remove` | 删除 Stream 及其 Sink 与事件 | `id`（必填） |
+| GET | `/stream/list` | 分页查询 Stream | `currentPage`、`perPage` |
+| POST | `/stream/:streamId/sink/create` | 创建 Sink（S3 / SQS / Snowflake / BigQuery / RabbitMQ / Datadog / ClickHouse / EventBridge / Azure Blob / GCS） | `type`、`config`、`batchSize`、`maxWaitSecs`、`eventTypes`、`transformation` |
+| POST | `/stream/:streamId/sink/save` | 更新 Sink | `id` 及上述可编辑字段 |
+| POST | `/stream/:streamId/sink/remove` | 删除 Sink | `id`（必填） |
+| GET | `/stream/:streamId/sink/list` | 查询 Stream 下的 Sink | 无 |
+| POST | `/stream/:streamId/events` | 批量写入事件并按 Sink 配置分发 | `events`（数组） |
+
+#### Polling
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/polling-endpoint/credentials` | 生成唯一拉取 URL 与 API Key（仅此一次明文） | `endpointId`（必填） |
+| GET | `/polling/:token` | consumer 拉取一批消息 | 请求头 `x-webhook-api-key`；查询 `consumerId`、`batchSize` |
+| POST | `/polling/:token/commit` | 提交消费成功后的 offset | `consumerId`、`offset` |
+
+#### App Portal
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/authentication/app-portal-access` | 生成一次性 magic link | `applicationId`、`featureFlags`、`sessionId`、`next`、`branding` |
+| POST | `/authentication/app-portal-expire-all` | 按 `sessionId` 或应用批量失效会话 | `sessionId`、`applicationId` |
+| GET | `/authentication/portal-session` | 用 magic link token 换取会话上下文 | `token` |
+
+#### 运营事件与变换
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/operational-webhook/subscribe` | 订阅 `endpoint.disabled` 等运营事件 | `url`（必填）、`eventTypes`、`secret` |
+| GET | `/operational-webhook/list` | 查询当前作用域的订阅（含全局回退） | 无 |
+| POST | `/transformation/save` | 保存端点变换脚本 | `endpointId`、`code`、`enabled`、`variables` |
+| GET | `/transformation/get` | 按端点获取变换脚本 | `endpointId` |
+| POST | `/transformation/test` | 用示例输入在沙箱中执行脚本 | `endpointId`、`input` |
+
+#### 环境与运维
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/environment/create` | 创建隔离环境 | `name`、`settings` |
+| GET | `/environment/list` | 查询全部环境 | 无 |
+| POST | `/environment/save` | 更新重试 / 变换 / 保留 / 自动禁用开关 | `id`、`settings` |
+| POST | `/scheduler/tick` | 手动触发一次到期重试调度 | 无 |
+| POST | `/retention/cleanup` | 清理过期 payload、幂等键与会话 | 无 |
+
+#### 自定义域名
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/custom-domain/create` | 为 ingest / portal / catalog / polling / mcp 配置域名 | `service`、`domain`、`region` |
+| POST | `/custom-domain/verify` | 验证 CNAME 并签发 TLS 证书 | `id`（必填） |
+| GET | `/custom-domain/list` | 分页查询域名 | `service`、`status`、`currentPage`、`perPage` |
+| POST | `/custom-domain/remove` | 删除域名配置 | `id`（必填） |
+
+#### 调试器
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/play/token/generate` | 生成调试 URL token | 无 |
+| POST | `/play/configure` | 设置强制状态码、随机失败率、回显与签名密钥 | `token`、`forceStatusCode`、`randomFailureRate`、`echoBody`、`signingSecret` |
+| ALL | `/play/in/:token` | 接收任意请求，按配置返回并记录历史 | 任意方法、任意 body |
+| GET | `/play/history/:token` | 分页查询接收到的请求历史 | `iterator`、`limit` |
+| DELETE | `/play/history/:token` | 清空请求历史 | 无 |
+
+#### 入站与集成
+
+| 方法 | 路径 | 说明 | 主要参数 |
+|---|---|---|---|
+| POST | `/webhook/invoke/:pathToken` | 接收入站 Webhook：验签、去重后交给 `onInbound` | 请求头 `webhook-id` / `webhook-timestamp` / `webhook-signature`；原始请求体 |
+| GET | `/inbox/list` | 查询入站接收记录 | `status`、`type`、`currentPage`、`perPage` |
+| POST | `/mcp/events` | 以标准签名向 AI Agent 订阅者推送事件 | `applicationId`、`eventType`、`payload` |
+| GET | `/mcp/skills` | 基于事件目录生成 Agent Skills 描述 | 无 |
+| GET | `/zapier/definition` | 基于事件 Schema 生成 Zapier 集成定义 | 无 |
+
+### 请求与响应约定
+
+| 项 | 说明 |
+|---|---|
+| 请求体格式 | `application/json`，验签接口必须使用原始请求体 |
+| 幂等键 | 请求头 `Idempotency-Key`，12 小时内相同键与内容返回同一结果 |
+| 成功响应 | `{ code: 0, msg, data }` 形式，列表 `data` 含 `pageData` 与 `totalCount` |
+| 鉴权 | 管理接口由 `getAuthenticate` 决定；公共接口免管理鉴权，但校验各自 token / 签名 |
+| 租户 | 由 `getTenantId(request)` 注入，空字符串为全局；业务资源严格按作用域过滤，目录类资源租户优先回退全局 |
+
+### 程序化 API
+
+通过 `fastify[options.name]` 访问，默认 `fastify.webhook`。
+
+#### application
+
+| 方法 | 参数 | 返回值 | 说明 |
+|---|---|---|---|
+| `create` | `(auth, data)` | 应用对象 | 创建应用 |
+| `save` | `(auth, data)` | 应用对象 | 更新应用 |
+| `remove` | `(auth, { id })` | 空对象 | 删除应用及端点 |
+| `list` | `(auth, params)` | `{ pageData, totalCount }` | 分页查询 |
+| `detail` | `(auth, { id, uid })` | 应用对象 | 查询详情 |
+
+#### endpoint
+
+| 方法 | 参数 | 返回值 | 说明 |
+|---|---|---|---|
+| `create` | `(auth, data)` | 端点对象（含明文密钥） | 创建端点 |
+| `save` / `remove` | `(auth, data)` | 端点对象 / 空对象 | 更新 / 删除 |
+| `setStatus` | `(auth, { id, status, reason })` | 端点对象 | 设置状态 |
+| `rotateSecret` | `(auth, { id })` | `{ secret }` | 轮换密钥 |
+| `findMatching` | `(tenantId, applicationId, message)` | 端点数组 | 按事件类型与 channels 过滤 |
+| `recordFailure` | `(tenantId, endpointId, environment)` | boolean | 记录失败，返回是否触发自动禁用 |
+| `resetFailure` | `(tenantId, endpointId)` 或 `(endpointId)` | void | 成功投递后重置失败计数；旧签名按端点 ID 查找 |
+
+#### eventType
+
+| 方法 | 参数 | 返回值 | 说明 |
+|---|---|---|---|
+| `create` / `save` / `remove` | `(auth, data)` | 事件类型对象 / 空对象 | 租户作用域内维护 |
+| `list` | `(auth, params)` | `{ pageData, totalCount }` | 返回当前租户 + 全局记录 |
+| `getCatalog` | `(auth, { lang, featureFlags })` | 数组 | 租户同名覆盖全局，按 featureFlags 过滤 |
+| `copyToTenant` | `(auth, { id })` | 事件类型对象 | 把全局事件目录复制到当前租户 |
+| `importOpenApi` / `generateTypes` | `(auth, data)` | 导入结果 / TS 代码 | OpenAPI 导入与类型生成 |
+
+#### message / attempt
+
+| 方法 | 参数 | 返回值 | 说明 |
+|---|---|---|---|
+| `message.create` | `(auth, data, meta?)` | `{ id, status, endpoints }` | 发送消息并扇出 |
+| `message.createBatch` | `(auth, { messages })` | 批量结果 | 批量发送 |
+| `message.purgePayload` | `(id)` | void | 清除消息 payload |
+| `attempt.createPending` | `(tenantId, message, endpoint)` | 记录对象 | 创建待投递记录 |
+| `attempt.resend` | `(auth, { id })` | `{ id, status }` | 重放单条 |
+| `attempt.recoverFailed` | `(auth, { startTime, applicationId })` | `{ recovered, messages }` | 批量恢复 |
+| `attempt.replayMissing` | `(auth, { startTime, applicationId })` | `{ replayed, messages }` | 补发未投递消息 |
+
+#### 其他服务
+
+| 服务 | 方法 | 说明 |
+|---|---|---|
+| `delivery` | `dispatch(tenantId, attemptId)` | 执行单次投递，返回结果与是否重试 |
+| `scheduler` | `tick()` / `start()` / `stop()` | 到期任务扫描与调度器生命周期 |
+| `inbound` | `receive(context, request)` | 入站验签、去重与分发 |
+| `ingest` | `receive(source, rawBody, headers)` | Provider 签名校验与消息转换 |
+| `stream` | `publish(streamId, events)` | 写入 Stream 事件 |
+| `sink` | `flush(sink)` | 按 Sink 配置批量写出 |
+| `polling` | `pull()` / `commit()` | Polling 拉取与 offset 提交 |
+| `appPortal` | `createAccess()` / `resolveSession()` / `expireAll()` | magic link 生命周期 |
+| `operational` | `emit(auth, event, payload)` / `subscribe()` / `list()` | 运营事件通知 |
+| `transform` | `run(code, input, variables)` | 沙箱执行变换脚本 |
+| `retention` | `cleanup()` | 过期数据清理 |
+| `customDomain` | `create()` / `verify()` / `list()` / `remove()` / `resolve()` | 域名管理；`resolve` 支持租户优先回退全局 |
+| `play` | `createStore()` | 调试器内存存储 |
+| `mcp` | `events()` / `skills()` | Agent 事件与技能描述 |
+
+#### 工具函数
+
+| 导出 | 参数 | 返回值 | 说明 |
+|---|---|---|---|
+| `utils.sign` | `{ id, timestamp, rawBody, secret }` | `v1,<base64>` | 生成签名头值 |
+| `utils.verify` | `{ rawBody, headers, secrets, tolerance, ignoreTimestamp }` | `{ id, timestamp }` | 校验签名，失败抛错 |
+| `utils.parseSignatures` | `(headerValue)` | `[{ scheme, value }]` | 解析轮换期多签名 |
+| `utils.decodeSecret` | `(secret)` | Buffer | 解码 `whsec_` 密钥 |
+| `utils.isPrivateUrl` | `(url)` | boolean | SSRF 私网地址识别 |
+| `utils.endpointMatches` | `(endpoint, message)` | boolean | 事件类型与 channels 匹配 |
