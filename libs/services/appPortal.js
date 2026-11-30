@@ -46,7 +46,7 @@ module.exports = fp(async (fastify, options) => {
   };
 
   /** 校验 magic link token 并返回会话上下文 */
-  const verifySession = async (token) => {
+  const verifySession = async token => {
     const record = await models.appPortalSession.findOne({
       where: { tokenHash: hashToken(token), status: 'active', expiresAt: { [Op.gt]: new Date() } }
     });

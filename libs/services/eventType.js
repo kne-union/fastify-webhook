@@ -5,6 +5,8 @@ const fp = require('fastify-plugin');
 module.exports = fp(async (fastify, options) => {
   const ctx = fastify[options.name].context;
   const { models, utils, pageParams, tenantWhere, Op } = ctx;
+  /** 小于该体积的 OpenAPI 文档直接随 task.input 落库，保证重试 / 多实例可用 */
+  const IMPORT_DOC_INLINE_LIMIT = 64 * 1024;
 
   const create = async (authenticatePayload, data) => {
     if (!data.name) {
@@ -108,20 +110,34 @@ module.exports = fp(async (fastify, options) => {
       });
   };
 
-  /** 从 OpenAPI 3.1 文档的 webhooks / x-webhooks 段导入事件类型 */
-  const importOpenApi = async (authenticatePayload, { document }) => {
-    if (!document || typeof document !== 'object') {
+  // 异步任务只传 documentRef，避免 MB 级 OpenAPI 塞进 task.input JSON 列
+  const importDocuments = new Map();
+  const stashImportDocument = document => {
+    const ref = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    importDocuments.set(ref, document);
+    setTimeout(() => importDocuments.delete(ref), 60 * 60 * 1000).unref?.();
+    return ref;
+  };
+  // 只读不删：任务失败重试依赖同一 ref；靠 60 分钟 TTL 清理。
+  // 注意 Map 是进程内的，ref 只在创建它的实例有效——所以小文档走 input.document，大文档单实例可用。
+  const takeImportDocument = ref => {
+    if (!ref) return null;
+    return importDocuments.get(ref) || null;
+  };
+
+  /** 从 OpenAPI 3.1 文档的 webhooks / x-webhooks 段导入事件类型（同步实现） */
+  const importOpenApiSync = async (authenticatePayload, { document, documentRef } = {}) => {
+    const resolved = document || (documentRef ? takeImportDocument(documentRef) : null);
+    if (!resolved || typeof resolved !== 'object') {
       throw new Error('document 必须是 OpenAPI 对象');
     }
-    const webhooks = document.webhooks || document['x-webhooks'] || {};
+    const webhooks = resolved.webhooks || resolved['x-webhooks'] || {};
     const imported = [];
     for (const [name, definition] of Object.entries(webhooks)) {
       const post = definition?.post || {};
       const schema = post.requestBody?.content?.['application/json']?.schema || null;
       const description = post.description || post.summary || '';
-      const extensions = Object.fromEntries(
-        Object.entries(definition || {}).filter(([key]) => key.startsWith('x-webhook-'))
-      );
+      const extensions = Object.fromEntries(Object.entries(definition || {}).filter(([key]) => key.startsWith('x-webhook-')));
       imported.push(
         await create(authenticatePayload, {
           name,
@@ -129,14 +145,31 @@ module.exports = fp(async (fastify, options) => {
           description,
           descriptionTranslations: {},
           schema,
-          examples: (post.requestBody?.content?.['application/json']?.examples &&
-            Object.values(post.requestBody.content['application/json'].examples).map(item => item.value)) || [],
+          examples: (post.requestBody?.content?.['application/json']?.examples && Object.values(post.requestBody.content['application/json'].examples).map(item => item.value)) || [],
           featureFlags: extensions['x-webhook-feature-flags'] || [],
           groupName: extensions['x-webhook-group-name'] || null
         })
       );
     }
     return { imported: imported.length, events: imported.map(item => item.name) };
+  };
+
+  const importOpenApi = async (authenticatePayload, params = {}) => {
+    const { taskBridge } = fastify[options.name].services;
+    const document = params.document;
+    const webhooks = document?.webhooks || document?.['x-webhooks'] || {};
+    const estimate = Object.keys(webhooks).length;
+    const serialized = document ? JSON.stringify(document) : '';
+    // 小文档随 input 落库（跨进程 / 重试都可用）；只有大文档才退回进程内 ref
+    const useRef = !!document && serialized.length > IMPORT_DOC_INLINE_LIMIT;
+    const documentRef = useRef ? stashImportDocument(document) : null;
+    return taskBridge.runOrEnqueue({
+      type: taskBridge.TASK_TYPES.importOpenApi,
+      authenticatePayload,
+      input: useRef ? { documentRef } : { document },
+      estimateCount: estimate,
+      syncRunner: () => importOpenApiSync(authenticatePayload, { document })
+    });
   };
 
   /** 按事件 Schema 生成 TS 类型定义字符串 */
@@ -168,6 +201,9 @@ module.exports = fp(async (fastify, options) => {
     copyToTenant,
     getCatalog,
     importOpenApi,
+    importOpenApiSync,
+    stashImportDocument,
+    takeImportDocument,
     generateTypes
   };
 });

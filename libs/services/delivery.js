@@ -1,19 +1,8 @@
 'use strict';
 
 const fp = require('fastify-plugin');
-const {
-  DELIVERY_TIMEOUT,
-  RETRY_SCHEDULE
-} = require('../constants');
-const {
-  MAX_RETRY_COUNT,
-  nextRetryDelay,
-  parseRetryAfter,
-  parseDeliveryControl,
-  isSuccessStatus,
-  getHeader,
-  redactSensitiveHeaders
-} = require('../utils/common');
+const { DELIVERY_TIMEOUT, RETRY_SCHEDULE, POLLING_HOLD_AT } = require('../constants');
+const { MAX_RETRY_COUNT, nextRetryDelay, parseRetryAfter, parseDeliveryControl, isSuccessStatus, getHeader, redactSensitiveHeaders } = require('../utils/common');
 const { signHeaders } = require('../utils/signature');
 const { assertOutboundUrl, sendHttp } = require('../utils/outbound');
 
@@ -38,16 +27,10 @@ module.exports = fp(async (fastify, options) => {
 
   /** 构造出站请求（HMAC 签名 + 可选 kne-oidc Bearer + 变换后 payload） */
   const buildRequest = async (attempt, message, endpoint, transformed) => {
-    const rawBody = transformed?.body != null ? transformed.body : (attempt.requestBody || message.rawBody || '{}');
+    const rawBody = transformed?.body != null ? transformed.body : attempt.requestBody || message.rawBody || '{}';
     const id = attempt.webhookId || message.uid || message.id?.toString();
     const timestamp = Math.floor(Date.now() / 1000);
-    let headers = Object.assign(
-      {},
-      endpoint.headers || {},
-      { 'content-type': 'application/json' },
-      signHeaders({ id, timestamp, rawBody, secret: endpoint.secret }),
-      transformed?.headers || {}
-    );
+    let headers = Object.assign({}, endpoint.headers || {}, { 'content-type': 'application/json' }, signHeaders({ id, timestamp, rawBody, secret: endpoint.secret }), transformed?.headers || {});
     headers = await utils.applyOutboundAuth({
       endpoint,
       headers,
@@ -122,11 +105,24 @@ module.exports = fp(async (fastify, options) => {
       await attempt.save();
       return { error: attempt.error };
     }
+    // Polling 端点：attempt 即待消费队列，由 polling.consume 驱动，不做 HTTP 出站
+    if (endpoint.kind === 'polling') {
+      // resend 等场景可能把 nextAttemptAt 改成“现在”，重新压回挂起时间，避免每个 tick 被反复唤醒
+      attempt.nextAttemptAt = POLLING_HOLD_AT;
+      await releaseClaim(attempt);
+      return { skipped: true, reason: 'polling-wait' };
+    }
 
-    // 平滑限流：等待直到获得投递槽位
+    // 平滑限流：拿不到槽位就把本次投递推迟到窗口滑出后，不能阻塞调度循环或强行发送
     if (services.throttle) {
-      const application = await models.application.findOne({ where: { tenantId, id: endpoint.applicationId } });
-      await services.throttle.waitForSlot(endpoint, application);
+      // 端点级限流无需回查应用，少一次查询
+      const application = endpoint.throttleRate == null ? await models.application.findOne({ where: { tenantId, id: endpoint.applicationId } }) : null;
+      const wait = await services.throttle.acquire(endpoint, application);
+      if (wait > 0) {
+        attempt.nextAttemptAt = new Date(Date.now() + wait);
+        await releaseClaim(attempt);
+        return { skipped: true, reason: 'throttle-wait', wait };
+      }
     }
 
     // FIFO 端点：同一应用内严格串行，上一条成功后才发下一条
@@ -245,6 +241,11 @@ module.exports = fp(async (fastify, options) => {
     const retryAfter = parseRetryAfter(getHeader(responseHeaders, 'retry-after'));
     const nextDelay = retryAfter != null ? retryAfter : nextRetryDelay(attempt.retryCount);
     const willRetry = attempt.retryCount + 1 < MAX_RETRY_COUNT;
+
+    // 非 2xx 但没抛异常时 error 会是空，排障看不到原因；补一条可读错误
+    if (!attempt.error) {
+      attempt.error = statusCode ? `HTTP ${statusCode}` : '投递失败';
+    }
 
     attempt.status = willRetry ? 'retrying' : 'failed';
     attempt.retryCount = attempt.retryCount + 1;

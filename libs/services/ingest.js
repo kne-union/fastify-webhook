@@ -39,7 +39,9 @@ module.exports = fp(async (fastify, options) => {
     if (!data.name || !data.type) {
       throw new Error('Source name 与 type 不能为空');
     }
-    if (!PROVIDERS[data.type]) {
+    // genericWebhook 的配置为 null（不校验签名），不能用真值判断，
+    // 否则 create 会拒绝这个已经在 listProviders 中公开的 provider
+    if (!Object.prototype.hasOwnProperty.call(PROVIDERS, data.type)) {
       throw new Error(`不支持的 Provider 类型: ${data.type}`);
     }
     if (data.uid) {
@@ -170,17 +172,22 @@ module.exports = fp(async (fastify, options) => {
       return false;
     }
     const algorithm = provider.algorithm || 'sha256';
-    let expected = crypto.createHmac(algorithm, config.secret).update(rawBody).digest(provider.encoding || 'hex');
+    let expected = crypto
+      .createHmac(algorithm, config.secret)
+      .update(rawBody)
+      .digest(provider.encoding || 'hex');
     if (provider.prefix) {
       expected = `${provider.prefix}${expected}`;
     }
     if (provider.mode === 'stripe') {
       // Stripe: t=<ts>,v1=<sig>
-      const parts = String(signature).split(',').reduce((acc, part) => {
-        const [k, v] = part.split('=');
-        acc[k] = v;
-        return acc;
-      }, {});
+      const parts = String(signature)
+        .split(',')
+        .reduce((acc, part) => {
+          const [k, v] = part.split('=');
+          acc[k] = v;
+          return acc;
+        }, {});
       const payload = `${parts.t}.${rawBody}`;
       const sig = crypto.createHmac('sha256', config.secret).update(payload).digest('hex');
       return safeEqual(sig, parts.v1);
@@ -231,16 +238,20 @@ module.exports = fp(async (fastify, options) => {
     let transformationResult = null;
     if (source.transformation?.code && services.transform) {
       try {
-        transformationResult = await services.transform.run(source.transformation.code, {
-          method: request.method,
-          url: request.url,
-          payload,
-          headers: request.headers,
-          transformationsParams: {
-            trailingPathSegments: pathSegments || [],
-            query: query || {}
-          }
-        }, source.transformation.variables || {});
+        transformationResult = await services.transform.run(
+          source.transformation.code,
+          {
+            method: request.method,
+            url: request.url,
+            payload,
+            headers: request.headers,
+            transformationsParams: {
+              trailingPathSegments: pathSegments || [],
+              query: query || {}
+            }
+          },
+          source.transformation.variables || {}
+        );
         if (transformationResult?.cancel) {
           return { canceled: true };
         }

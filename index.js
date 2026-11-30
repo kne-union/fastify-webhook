@@ -20,6 +20,12 @@ module.exports = fp(
         autoDisable: true,
         allowPrivateUrl: false,
         timestampTolerance: 5 * 60 * 1000,
+        // 多实例共享限流窗口：{ consume(key, rate, windowMs) => 0 | waitMs }，如 Redis 实现
+        throttleStore: null,
+        // 并发同幂等键：后到请求等待既有请求写入结果的最长时间
+        idempotencyInflightWaitMs: 2000,
+        // 幂等占位超过该时长仍无结果，视为僵死（进程崩溃）并接管
+        idempotencyStaleMs: 5 * 60 * 1000,
         // 生产默认关闭 alter sync，避免误改现网表结构；本地/测试显式传 true
         autoUpgrade: false,
         getTenantId: request => request.tenantId || request.tenantUserInfo?.tenantId || request.userInfo?.tenantId || '',
@@ -42,6 +48,17 @@ module.exports = fp(
         await fastify.sequelize.instance.sync({ alter: true });
       });
     }
+
+    // 业务层大量 throw new Error('xxx 不存在')，默认会被当成 500。
+    // 统一按语义归一化状态码，5xx 不回显内部信息（细节只进日志）。
+    const { resolveErrorStatus, serializeError } = require('./libs/utils/error');
+    fastify.setErrorHandler((error, request, reply) => {
+      const statusCode = resolveErrorStatus(error);
+      if (statusCode >= 500) {
+        request.log.error({ err: error }, 'webhook 服务内部错误');
+      }
+      reply.code(statusCode).send(serializeError(error, statusCode));
+    });
 
     // helpers 先注册：为 services 提供 context
     fastify.register(require('@kne/fastify-namespace'), {

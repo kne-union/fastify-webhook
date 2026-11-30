@@ -9,6 +9,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook 幂等记录',
-    indexes: [{ fields: ['tenant_id', 'endpoint', 'key'], unique: true }, { fields: ['expires_at'] }]
+    indexes: [{ fields: ['tenant_id', 'endpoint', 'key'], unique: true, where: { deleted_at: null } }, { fields: ['expires_at'] }]
   }
 });

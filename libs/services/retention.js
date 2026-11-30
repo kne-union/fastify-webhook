@@ -39,6 +39,7 @@ module.exports = fp(async (fastify, options) => {
     );
 
     // 过期幂等记录 / inbox / portal 会话
+    // 唯一索引带 `deleted_at IS NULL` 条件，软删记录不再占用幂等键，无需硬删
     await models.idempotency.destroy({ where: { expiresAt: { [Op.lt]: now } } });
     await models.appPortalSession.destroy({ where: { expiresAt: { [Op.lt]: now } } });
 

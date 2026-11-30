@@ -24,10 +24,7 @@ describe('出站 HTTP / SSRF', () => {
     globalThis.fetch = fakeFetch;
     try {
       // 模拟「误把 fastify 当 httpClient」的场景：有 inject 但不应被默认使用
-      const response = await sendHttp(
-        { method: 'POST', url: 'https://example.com/hook', body: '{}' },
-        { httpClient: undefined }
-      );
+      const response = await sendHttp({ method: 'POST', url: 'https://example.com/hook', body: '{}' }, { httpClient: undefined });
       expect(usedFetch).to.equal(true);
       expect(response.status).to.equal(204);
     } finally {

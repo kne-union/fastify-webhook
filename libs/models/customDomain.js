@@ -10,6 +10,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook 自定义域名',
-    indexes: [{ fields: ['tenant_id', 'domain'], unique: true }, { fields: ['tenant_id', 'service', 'status'] }]
+    indexes: [{ fields: ['tenant_id', 'domain'], unique: true, where: { deleted_at: null } }, { fields: ['tenant_id', 'service', 'status'] }]
   }
 });

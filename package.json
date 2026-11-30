@@ -1,6 +1,6 @@
 {
   "name": "@kne/fastify-webhook",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Fastify Webhook 引擎：应用/端点/消息/投递/重试/Ingest/Stream/Polling/Portal/Play 调试器的全量实现",
   "main": "index.js",
   "scripts": {
@@ -40,7 +40,13 @@
   "peerDependencies": {
     "@kne/fastify-namespace": "*",
     "@kne/fastify-sequelize": "*",
+    "@kne/fastify-task": ">=3",
     "fastify-plugin": ">=5"
+  },
+  "peerDependenciesMeta": {
+    "@kne/fastify-task": {
+      "optional": true
+    }
   },
   "dependencies": {
     "dayjs": "^1.11.20",

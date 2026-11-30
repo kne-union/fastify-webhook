@@ -1,15 +1,7 @@
 'use strict';
 
 const { expect } = require('chai');
-const {
-  generateSecret,
-  sign,
-  signHeaders,
-  verify,
-  parseSignatures,
-  decodeSecret,
-  safeEqual
-} = require('../../libs/utils/signature');
+const { generateSecret, sign, signHeaders, verify, parseSignatures, decodeSecret, safeEqual } = require('../../libs/utils/signature');
 
 describe('Standard Webhooks 签名', () => {
   const secret = generateSecret();

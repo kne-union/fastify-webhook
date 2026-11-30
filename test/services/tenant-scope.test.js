@@ -21,10 +21,7 @@ describe('租户作用域：全局与租户共用一套实现', () => {
     const app = await services.application.create({}, { name: '全局应用', uid: 'global_app' });
     expect(app.tenantId).to.equal('');
 
-    const endpoint = await services.endpoint.create(
-      {},
-      { applicationId: String(app.id), name: '全局端点', url: 'https://example.com/global', uid: 'global_ep' }
-    );
+    const endpoint = await services.endpoint.create({}, { applicationId: String(app.id), name: '全局端点', url: 'https://example.com/global', uid: 'global_ep' });
     expect(endpoint.tenantId).to.equal('');
 
     const list = await services.application.list({});
@@ -77,14 +74,8 @@ describe('租户作用域：全局与租户共用一套实现', () => {
     const services = fastify.webhook.services;
     const envA = await services.environment.create({ tenantId: 'tenant_test' }, { name: 'aaa', uid: 'env_aaa', region: 'r1' });
     const envB = await services.environment.create({ tenantId: 'tenant_test' }, { name: 'bbb', uid: 'env_bbb', region: 'r2' });
-    await services.application.create(
-      { tenantId: 'tenant_test' },
-      { name: 'a1', uid: 'app_env_a', environmentId: envA.id, region: 'r1' }
-    );
-    await services.application.create(
-      { tenantId: 'tenant_test' },
-      { name: 'a2', uid: 'app_env_b', environmentId: envB.id, region: 'r2' }
-    );
+    await services.application.create({ tenantId: 'tenant_test' }, { name: 'a1', uid: 'app_env_a', environmentId: envA.id, region: 'r1' });
+    await services.application.create({ tenantId: 'tenant_test' }, { name: 'a2', uid: 'app_env_b', environmentId: envB.id, region: 'r2' });
 
     const filtered = await services.application.list({ tenantId: 'tenant_test' }, { environmentId: envA.id });
     expect(filtered.totalCount).to.equal(1);
@@ -155,11 +146,7 @@ describe('租户作用域：全局与租户共用一套实现', () => {
     const storedEndpoint = await fastify.webhook.models.endpoint.findByPk(endpoint.id);
     const rawBody = JSON.stringify({ type: 'invoice.paid' });
     const headers = signHeaders({ id: 'evt_tenant_inbound', rawBody, secret: storedEndpoint.secret });
-    const result = await services.inbound.receive(
-      { headers, rawBody, body: JSON.parse(rawBody), method: 'POST', url: '/api/v1/webhook/webhook/invoke/tenant_in_ep' },
-      { code: () => {} },
-      'tenant_in_ep'
-    );
+    const result = await services.inbound.receive({ headers, rawBody, body: JSON.parse(rawBody), method: 'POST', url: '/api/v1/webhook/webhook/invoke/tenant_in_ep' }, { code: () => {} }, 'tenant_in_ep');
 
     expect(result.status).to.equal('received');
     const inbox = await fastify.webhook.models.inbox.findOne({ where: { webhookId: 'evt_tenant_inbound' } });
@@ -193,5 +180,37 @@ describe('租户作用域：全局与租户共用一套实现', () => {
     }
     expect(saveError).to.be.an('error');
     expect(saveError.message).to.equal('环境不存在');
+  });
+
+  it('端点 uid 全局唯一：跨租户占用返回 409 而不是撞库 500', async () => {
+    fastify = await buildApp({});
+    const services = fastify.webhook.services;
+    const authA = { tenantId: 'tenant_a' };
+    const authB = { tenantId: 'tenant_b' };
+    const appA = await services.application.create(authA, { name: 'a-app' });
+    const appB = await services.application.create(authB, { name: 'b-app' });
+    await services.endpoint.create(authA, {
+      applicationId: appA.id,
+      name: 'a-ep',
+      uid: 'shared-inbound-uid',
+      url: 'https://example.com/a',
+      eventTypes: ['x']
+    });
+
+    let error = null;
+    try {
+      await services.endpoint.create(authB, {
+        applicationId: appB.id,
+        name: 'b-ep',
+        uid: 'shared-inbound-uid',
+        url: 'https://example.com/b',
+        eventTypes: ['x']
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).to.exist;
+    expect(error.statusCode).to.equal(409);
+    expect(await fastify.webhook.models.endpoint.count({ where: { uid: 'shared-inbound-uid' } })).to.equal(1);
   });
 });

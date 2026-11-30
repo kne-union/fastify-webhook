@@ -8,6 +8,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook Stream',
-    indexes: [{ fields: ['tenant_id', 'uid'], unique: true }]
+    indexes: [{ fields: ['tenant_id', 'uid'], unique: true, where: { deleted_at: null } }]
   }
 });
