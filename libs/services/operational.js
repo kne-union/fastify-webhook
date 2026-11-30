@@ -64,7 +64,8 @@ module.exports = fp(async (fastify, options) => {
       secret: data.secret || generateSecret(),
       status: data.status || 'active'
     });
-    return decorate(record);
+    // 订阅响应是拿到运营 webhook 密钥明文的唯一时机，后续列表/详情统一脱敏
+    return { ...decorate(record), secret: record.secret };
   };
 
   const detail = async (authenticatePayload, { id }) => {

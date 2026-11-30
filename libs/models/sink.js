@@ -15,6 +15,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook Sink',
-    indexes: [{ fields: ['tenant_id', 'stream_id', 'uid'], unique: true }, { fields: ['tenant_id', 'stream_id', 'status'] }]
+    indexes: [{ fields: ['tenant_id', 'stream_id', 'uid'], unique: true, where: { deleted_at: null } }, { fields: ['tenant_id', 'stream_id', 'status'] }]
   }
 });

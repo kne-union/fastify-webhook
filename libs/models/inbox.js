@@ -12,6 +12,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook 入站去重记录',
-    indexes: [{ fields: ['tenant_id', 'webhook_id', 'source'], unique: true }, { fields: ['received_at'] }]
+    indexes: [{ fields: ['tenant_id', 'webhook_id', 'source'], unique: true, where: { deleted_at: null } }, { fields: ['received_at'] }]
   }
 });

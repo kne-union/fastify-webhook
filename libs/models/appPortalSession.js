@@ -13,6 +13,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook App Portal 会话',
-    indexes: [{ fields: ['tenant_id', 'token_hash'], unique: true }, { fields: ['tenant_id', 'application_id', 'session_id'] }, { fields: ['expires_at'] }]
+    indexes: [{ fields: ['tenant_id', 'token_hash'], unique: true, where: { deleted_at: null } }, { fields: ['tenant_id', 'application_id', 'session_id'] }, { fields: ['expires_at'] }]
   }
 });

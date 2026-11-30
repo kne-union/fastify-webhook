@@ -8,6 +8,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook Polling Endpoint 凭证',
-    indexes: [{ fields: ['tenant_id', 'endpoint_id'], unique: true }, { fields: ['tenant_id', 'token_hash'] }]
+    indexes: [{ fields: ['tenant_id', 'endpoint_id'], unique: true, where: { deleted_at: null } }, { fields: ['tenant_id', 'token_hash'] }]
   }
 });

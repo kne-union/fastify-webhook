@@ -390,10 +390,13 @@ describe('规模化：统计 / 异步任务降级 / 子资源写入', () => {
       eventTypes: ['endpoint.disabled'],
       headers: { 'X-A': '1' }
     });
-    expect(created.secret).to.match(/\*\*\*$/);
+    // 订阅响应必须给出明文密钥（唯一一次），否则调用方无法验签
+    expect(created.secret).to.match(/^whsec_/);
+    expect(created.secret).to.not.contain('***');
 
     const detail = await fastify.webhook.services.operational.detail(auth, { id: created.id });
     expect(detail.url).to.equal('https://ops.example.com/hooks');
+    expect(detail.secret).to.match(/\*\*\*$/);
 
     const saved = await fastify.webhook.services.operational.save(auth, {
       id: created.id,
@@ -510,5 +513,256 @@ describe('规模化：统计 / 异步任务降级 / 子资源写入', () => {
     const scoped = await fastify.webhook.services.stats.overview(auth, { endpointId: ep1.id });
     expect(scoped.attempts.total).to.equal(1);
     expect(scoped.endpoints.total).to.equal(1);
+
+    const health = await fastify.webhook.services.stats.endpointHealth(auth, { endpointId: ep1.id });
+    expect(health.endpointId).to.equal(ep1.id);
+    expect(health.attempts.total).to.equal(1);
+    expect(health.attempts).to.have.property('successRatio');
+  });
+
+  it('sink detail / 窄写后可读回完整 config 与 transformation', async () => {
+    fastify = await buildApp({ allowPrivateUrl: true });
+    const auth = { tenantId: 'tenant_test' };
+    const stream = await fastify.webhook.services.stream.createStream(auth, { name: 'readable-stream' });
+    const sink = await fastify.webhook.services.stream.createSink(auth, stream.id, {
+      type: 'datadog',
+      config: { url: 'https://example.com/sink', headers: { A: '1' } }
+    });
+
+    await fastify.webhook.services.stream.saveSinkHeaders(auth, {
+      id: sink.id,
+      streamId: stream.id,
+      headers: { B: '2' }
+    });
+    await fastify.webhook.services.stream.saveSinkTransformation(auth, {
+      id: sink.id,
+      streamId: stream.id,
+      transformation: { code: 'return events;' }
+    });
+
+    const detail = await fastify.webhook.services.stream.getSink(auth, { id: sink.id, streamId: stream.id });
+    expect(detail.config.headers).to.deep.include({ A: '1', B: '2' });
+    expect(detail.transformation).to.deep.equal({ code: 'return events;' });
+    const listed = await fastify.webhook.services.stream.listSinks(auth, { streamId: stream.id });
+    expect(listed[0].config.headers.B).to.equal('2');
+  });
+
+  it('polling seek 回退后可再次消费同一批', async () => {
+    fastify = await buildApp({ allowPrivateUrl: true });
+    const auth = { tenantId: 'tenant_test' };
+    const app = await fastify.webhook.services.application.create(auth, { name: 'poll-seek-app' });
+    const endpoint = await fastify.webhook.services.endpoint.create(auth, {
+      applicationId: app.id,
+      name: 'poll',
+      kind: 'polling',
+      eventTypes: ['user.created']
+    });
+    const credentials = await fastify.webhook.services.polling.createCredentials(auth, endpoint.id);
+    const token = credentials.url.split('/').pop();
+    await fastify.webhook.services.message.create(auth, {
+      applicationId: app.id,
+      type: 'user.created',
+      payload: { a: 1 }
+    });
+
+    const first = await fastify.webhook.services.polling.consume({
+      token,
+      apiKey: credentials.apiKey,
+      consumerId: 'worker-seek',
+      batchSize: 10
+    });
+    expect(first.messages.length).to.be.at.least(1);
+    const commitOffset = first.nextOffset;
+    await fastify.webhook.services.polling.commit({
+      token,
+      apiKey: credentials.apiKey,
+      consumerId: 'worker-seek',
+      offset: commitOffset
+    });
+
+    const seeked = await fastify.webhook.services.polling.seek({
+      token,
+      apiKey: credentials.apiKey,
+      consumerId: 'worker-seek',
+      offset: '0'
+    });
+    expect(seeked.reset).to.be.at.least(1);
+    expect(seeked.offset).to.equal('0');
+
+    const again = await fastify.webhook.services.polling.consume({
+      token,
+      apiKey: credentials.apiKey,
+      consumerId: 'worker-seek',
+      batchSize: 10
+    });
+    expect(again.messages.length).to.be.at.least(1);
+  });
+
+  it('environment export / import 快照可重建端点并返回新密钥', async () => {
+    fastify = await buildApp({ allowPrivateUrl: true });
+    const auth = { tenantId: 'tenant_test' };
+    const env = await fastify.webhook.services.environment.create(auth, { name: 'staging', uid: 'env-staging' });
+    const app = await fastify.webhook.services.application.create(auth, {
+      name: 'snap-app',
+      uid: 'app-snap',
+      environmentId: env.id
+    });
+    await fastify.webhook.services.endpoint.create(auth, {
+      applicationId: app.id,
+      name: 'hook',
+      uid: 'ep-snap',
+      url: 'https://example.com/hook',
+      eventTypes: ['user.created'],
+      headers: { 'X-Env': 'staging' }
+    });
+
+    const snapshot = await fastify.webhook.services.environment.exportSnapshot(auth, { id: env.id });
+    expect(snapshot.endpoints[0].secret).to.equal('***');
+    expect(snapshot.endpoints[0].headers['X-Env']).to.equal('staging');
+
+    const dry = await fastify.webhook.services.environment.importSnapshot(auth, {
+      snapshot,
+      mode: 'create',
+      dryRun: true
+    });
+    expect(dry.dryRun).to.equal(true);
+    expect(dry.secrets).to.deep.equal([]);
+
+    snapshot.environment.uid = 'env-prod';
+    snapshot.environment.name = 'production';
+    snapshot.applications[0].uid = 'app-prod';
+    snapshot.endpoints[0].uid = 'ep-prod';
+    const imported = await fastify.webhook.services.environment.importSnapshot(auth, {
+      snapshot,
+      mode: 'create'
+    });
+    expect(imported.secrets).to.have.length(1);
+    expect(imported.secrets[0].secret).to.be.a('string').and.not.equal('***');
+    expect(imported.plan.endpoints.some(item => item.action === 'create')).to.equal(true);
+
+    const again = await fastify.webhook.services.environment.importSnapshot(auth, {
+      snapshot,
+      mode: 'upsert',
+      targetEnvironmentId: imported.environmentId
+    });
+    expect(again.plan.endpoints.every(item => item.action !== 'create' || item.action === 'update' || item.action === 'skip')).to.equal(true);
+  });
+
+  it('端点限流把超额投递推迟到下一轮，不阻塞也不强行发送', async () => {
+    let calls = 0;
+    fastify = await buildApp({
+      allowPrivateUrl: true,
+      httpClient: {
+        inject: async () => {
+          calls += 1;
+          return { statusCode: 200, headers: {}, body: 'ok' };
+        }
+      }
+    });
+    const auth = { tenantId: 'tenant_test' };
+    const app = await fastify.webhook.services.application.create(auth, { name: 'throttle-app' });
+    await fastify.webhook.services.endpoint.create(auth, {
+      applicationId: String(app.id),
+      name: 'throttle-ep',
+      url: 'https://example.com/throttle',
+      eventTypes: ['throttle.test'],
+      throttleRate: 1
+    });
+    for (let i = 0; i < 3; i += 1) {
+      await fastify.webhook.services.message.create(auth, { applicationId: String(app.id), type: 'throttle.test', payload: { i } });
+    }
+
+    const run = await fastify.webhook.services.delivery.runDue(200);
+    expect(calls).to.equal(1);
+    expect(run.results.filter(item => item.success).length).to.equal(1);
+    expect(run.results.filter(item => item.reason === 'throttle-wait').length).to.equal(2);
+
+    const deferred = await fastify.webhook.models.attempt.findAll({ where: { status: 'pending' } });
+    expect(deferred.length).to.equal(2);
+    deferred.forEach(item => {
+      expect(new Date(item.nextAttemptAt).getTime()).to.be.greaterThan(Date.now());
+    });
+  });
+
+  it('HTTP 5xx 失败会写入可读错误，便于排障', async () => {
+    fastify = await buildApp({
+      allowPrivateUrl: true,
+      httpClient: { inject: async () => ({ statusCode: 503, headers: {}, body: 'unavailable' }) }
+    });
+    const auth = { tenantId: 'tenant_test' };
+    const app = await fastify.webhook.services.application.create(auth, { name: 'http-err-app' });
+    await fastify.webhook.services.endpoint.create(auth, {
+      applicationId: String(app.id),
+      name: 'http-err-ep',
+      url: 'https://example.com/err',
+      eventTypes: ['http.err']
+    });
+    const message = await fastify.webhook.services.message.create(auth, { applicationId: String(app.id), type: 'http.err', payload: {} });
+    const attempt = await fastify.webhook.models.attempt.findOne({ where: { messageId: message.id } });
+    await fastify.webhook.services.delivery.dispatch('tenant_test', attempt.id);
+    const updated = await fastify.webhook.models.attempt.findByPk(attempt.id);
+    expect(updated.error).to.equal('HTTP 503');
+    expect(updated.status).to.equal('retrying');
+  });
+
+  it('创建端点返回明文密钥一次，后续详情与列表脱敏', async () => {
+    fastify = await buildApp({ allowPrivateUrl: true });
+    const auth = { tenantId: 'tenant_test' };
+    const app = await fastify.webhook.services.application.create(auth, { name: 'secret-app' });
+    const created = await fastify.webhook.services.endpoint.create(auth, {
+      applicationId: String(app.id),
+      name: 'secret-ep',
+      url: 'https://example.com/secret',
+      eventTypes: ['secret.test']
+    });
+    expect(created.secret).to.match(/^whsec_/);
+    expect(created.secret).to.not.contain('***');
+
+    const detail = await fastify.webhook.services.endpoint.detail(auth, { id: created.id });
+    expect(detail.secret).to.match(/\*\*\*$/);
+
+    const list = await fastify.webhook.services.endpoint.list(auth, { applicationId: String(app.id) });
+    expect(list.pageData[0].secret).to.match(/\*\*\*$/);
+  });
+
+  it('环境导入遇到已占用 uid 会自动让位，而不是撞唯一键失败', async () => {
+    fastify = await buildApp({ allowPrivateUrl: true });
+    const auth = { tenantId: 'tenant_test' };
+    const services = fastify.webhook.services;
+    const env = await services.environment.create(auth, { name: 'clone-src', uid: 'env-clone-src' });
+    const app = await services.application.create(auth, {
+      name: 'clone-app',
+      uid: 'app-clone-src',
+      environmentId: env.id
+    });
+    await services.endpoint.create(auth, {
+      applicationId: app.id,
+      name: 'clone-ep',
+      uid: 'ep-clone-src',
+      url: 'https://example.com/clone-src',
+      eventTypes: ['clone.evt']
+    });
+
+    // 原样导入同一份快照（不改 uid），源环境的 uid 都还在
+    const snapshot = await services.environment.exportSnapshot(auth, { id: env.id });
+    const imported = await services.environment.importSnapshot(auth, { snapshot, mode: 'create' });
+
+    expect(imported.secrets).to.have.length(1);
+    const envPlan = imported.plan.environment;
+    expect(envPlan.uid).to.not.equal('env-clone-src');
+    expect(envPlan.remappedFrom).to.equal('env-clone-src');
+
+    const appPlan = imported.plan.applications.find(item => item.action === 'create');
+    expect(appPlan.uid).to.not.equal('app-clone-src');
+    expect(appPlan.remappedFrom).to.equal('app-clone-src');
+
+    const epPlan = imported.plan.endpoints.find(item => item.action === 'create');
+    expect(epPlan.uid).to.not.equal('ep-clone-src');
+    expect(epPlan.remappedFrom).to.equal('ep-clone-src');
+
+    // 源环境与新环境各有一份，uid 不重复
+    const endpoints = await fastify.webhook.models.endpoint.findAll({ where: { name: 'clone-ep' } });
+    expect(endpoints).to.have.length(2);
+    expect(new Set(endpoints.map(item => item.uid)).size).to.equal(2);
   });
 });

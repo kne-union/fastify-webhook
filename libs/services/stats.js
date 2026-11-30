@@ -176,5 +176,19 @@ module.exports = fp(async (fastify, options) => {
     };
   };
 
-  fastify[options.name].services.stats = { overview };
+  /** 单端点健康度：复用 overview 的 attempt 聚合，endpointId 必填 */
+  const endpointHealth = async (authenticatePayload, params = {}) => {
+    if (params.endpointId == null || params.endpointId === '') {
+      throw new Error('缺少端点 ID');
+    }
+    const overviewResult = await overview(authenticatePayload, params);
+    return {
+      endpointId: params.endpointId,
+      startTime: overviewResult.startTime,
+      endTime: overviewResult.endTime,
+      attempts: overviewResult.attempts
+    };
+  };
+
+  fastify[options.name].services.stats = { overview, endpointHealth };
 });

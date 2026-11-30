@@ -10,6 +10,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook Ingest Token',
-    indexes: [{ fields: ['tenant_id', 'source_id', 'token_hash'], unique: true }, { fields: ['tenant_id', 'expires_at'] }]
+    indexes: [{ fields: ['tenant_id', 'source_id', 'token_hash'], unique: true, where: { deleted_at: null } }, { fields: ['tenant_id', 'expires_at'] }]
   }
 });

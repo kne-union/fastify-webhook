@@ -4,7 +4,7 @@
 
 插件以 `@kne/fastify-namespace` 组织模型、工具、服务与控制器，依赖 `fastify-sequelize` 建表，兼容 PostgreSQL、MySQL、SQLite。
 
-**统计**：概览走 `POST {prefix}/stats/overview`，用 SQL 聚合窗口内消息与投递的**当前状态分布**（不是状态变更次数；`applicationId` / `endpointId` 可过滤）。无匹配端点的消息记为 `aborted`（区别于真实投递 `success`）。业务表兼容 **SQLite / PostgreSQL**（headers 窄写在 PG 用行锁、SQLite 用进程内串行）。投递统计按 `tenant_id + created_at` 走 `attempt` 的 `(tenant_id, created_at)` 部分索引；`autoUpgrade: false` 的老库需自行建该索引。合规清除：`message/expunge*` 清载荷，`attempt/clear-response-body` 清响应体；运营订阅支持完整 CRUD / 轮换密钥 / headers。
+**统计**：概览走 `POST {prefix}/stats/overview`，用 SQL 聚合窗口内消息与投递的**当前状态分布**（不是状态变更次数；`applicationId` / `endpointId` 可过滤）；单端点健康度走 `POST {prefix}/stats/endpoint`。无匹配端点的消息记为 `aborted`（区别于真实投递 `success`）。业务表兼容 **SQLite / PostgreSQL**（headers 窄写在 PG 用行锁、SQLite 用进程内串行）。投递统计按 `tenant_id + created_at` 走 `attempt` 的 `(tenant_id, created_at)` 部分索引；**所有唯一索引都带 `WHERE deleted_at IS NULL`**，软删记录不占键位（软删后可复用同一 `uid` / 幂等键）；`autoUpgrade: false` 的老库需自行建该索引并重建唯一索引。合规清除：`message/expunge*` 清载荷，`attempt/clear-response-body` 清响应体；运营订阅支持完整 CRUD / 轮换密钥 / headers。Sink 支持 `detail` 与窄写后完整回读；Polling 支持 `seek` 回退 offset；环境支持 `export` / `import` 快照（密钥不导出，导入时重新生成）。
 
 **异步任务**：`recover-failed` / `replay-missing` / `import-openapi` **只用宿主已挂载的** `fastify.task`（optional peer **`@kne/fastify-task>=3`**，需 `append`；webhook **不会**内嵌 register task）。满足条件时 `append` 注册脚本目录 `libs/tasks/*` 并返回 `{ taskId, status:'pending', async:true }`（`targetType: webhook`）；无 task / 无 `append` / `append` 抛错 / `create` 失败时**回落同步**（不会 500），超过硬上限（500）报错。OpenAPI 导入：文档 ≤64KB 直接写入 `task.input.document`（重试、多实例都可用），更大才传进程内 `documentRef`（60 分钟 TTL，仅创建它的实例能取到）。
 

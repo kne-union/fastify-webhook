@@ -39,7 +39,9 @@ module.exports = fp(async (fastify, options) => {
     if (!data.name || !data.type) {
       throw new Error('Source name 与 type 不能为空');
     }
-    if (!PROVIDERS[data.type]) {
+    // genericWebhook 的配置为 null（不校验签名），不能用真值判断，
+    // 否则 create 会拒绝这个已经在 listProviders 中公开的 provider
+    if (!Object.prototype.hasOwnProperty.call(PROVIDERS, data.type)) {
       throw new Error(`不支持的 Provider 类型: ${data.type}`);
     }
     if (data.uid) {

@@ -137,4 +137,43 @@ module.exports = fp(async (fastify, options) => {
     },
     async request => services.environment.remove(auth(request), request.body)
   );
+
+  fastify.post(
+    `${options.prefix}/environment/export`,
+    {
+      onRequest: r,
+      schema: {
+        tags: [TAG_OPS],
+        summary: '导出环境快照',
+        description: '导出环境下应用/端点/变换/channels；端点密钥仅占位 ***',
+        body: { type: 'object', properties: { id: any('环境 ID') }, required: ['id'] },
+        response: success('导出成功', { type: 'object', additionalProperties: true })
+      }
+    },
+    async request => services.environment.exportSnapshot(auth(request), request.body)
+  );
+
+  fastify.post(
+    `${options.prefix}/environment/import`,
+    {
+      onRequest: w,
+      schema: {
+        tags: [TAG_OPS],
+        summary: '导入环境快照',
+        description: '按 uid/name 创建或 upsert；新建端点重新生成密钥并在响应中一次性返回；dryRun 只报告计划',
+        body: {
+          type: 'object',
+          properties: {
+            snapshot: { type: 'object' },
+            mode: { type: 'string', enum: ['create', 'upsert'] },
+            targetEnvironmentId: any('目标环境 ID'),
+            dryRun: { type: 'boolean' }
+          },
+          required: ['snapshot']
+        },
+        response: success('导入成功', { type: 'object', additionalProperties: true })
+      }
+    },
+    async request => services.environment.importSnapshot(auth(request), request.body)
+  );
 });

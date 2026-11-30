@@ -167,12 +167,28 @@ module.exports = fp(async (fastify, options) => {
     `${options.prefix}/stream/:streamId/sink/list`,
     {
       onRequest: r,
-      schema: { tags: [TAG], summary: 'Sink 列表', description: '查询 Stream 下的 Sink', params: { type: 'object', properties: { streamId: any('Stream ID') } } }
+      schema: { tags: [TAG], summary: 'Sink 列表', description: '查询 Stream 下的 Sink（含完整 config / transformation）', params: { type: 'object', properties: { streamId: any('Stream ID') } } }
     },
     async request => {
       const rows = await services.stream.listSinks(auth(request), request.params);
       return { pageData: rows, totalCount: rows.length };
     }
+  );
+
+  fastify.get(
+    `${options.prefix}/stream/:streamId/sink/detail`,
+    {
+      onRequest: r,
+      schema: {
+        tags: [TAG],
+        summary: 'Sink 详情',
+        description: '按 ID 查询 Sink（含完整 config / transformation）',
+        params: { type: 'object', properties: { streamId: any('Stream ID') } },
+        querystring: { type: 'object', properties: { id: any('Sink ID') }, required: ['id'] },
+        response: success('查询成功', { type: 'object', additionalProperties: true })
+      }
+    },
+    async request => services.stream.getSink(auth(request), Object.assign({}, request.query, { streamId: request.params.streamId }))
   );
 
   fastify.post(

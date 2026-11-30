@@ -33,4 +33,28 @@ module.exports = fp(async (fastify, options) => {
     },
     async request => services.stats.overview(auth(request), request.body || {})
   );
+
+  fastify.post(
+    `${options.prefix}/stats/endpoint`,
+    {
+      onRequest: r,
+      schema: {
+        tags: [TAG],
+        summary: '单端点健康度',
+        description: '按 endpointId 聚合窗口内投递当前状态与成功率（SQL）',
+        body: {
+          type: 'object',
+          properties: {
+            endpointId: any('端点 ID'),
+            startTime: str('起始时间'),
+            endTime: str('结束时间'),
+            applicationId: any('应用 ID')
+          },
+          required: ['endpointId']
+        },
+        response: success('查询成功', { type: 'object', additionalProperties: true })
+      }
+    },
+    async request => services.stats.endpointHealth(auth(request), request.body || {})
+  );
 });

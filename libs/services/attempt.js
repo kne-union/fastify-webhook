@@ -52,12 +52,14 @@ module.exports = fp(async (fastify, options) => {
       where.retryCount = Number(params.retryCount);
     }
     if (params.startTime || params.endTime) {
-      where.startAt = {};
+      // 与 message/list 保持一致按记录创建时间过滤；startAt 只有真正发起投递后才有值，
+      // 用它过滤会把 pending / polling 待消费的记录整批漏掉
+      where.createdAt = {};
       if (params.startTime) {
-        where.startAt[Op.gte] = new Date(params.startTime);
+        where.createdAt[Op.gte] = new Date(params.startTime);
       }
       if (params.endTime) {
-        where.startAt[Op.lte] = new Date(params.endTime);
+        where.createdAt[Op.lte] = new Date(params.endTime);
       }
     }
     const { count, rows } = await models.attempt.findAndCountAll({ where, offset, limit, order: [['createdAt', 'DESC']] });

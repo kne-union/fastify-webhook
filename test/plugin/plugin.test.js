@@ -192,10 +192,7 @@ describe('应用与端点 CRUD', () => {
 
   it('polling 全链路：建消息 → 拉取 → 字符串 offset 提交后收敛为成功', async () => {
     const app = await fastify.webhook.services.application.create({ tenantId: 'tenant_test' }, { name: '轮询链路', uid: 'cus_poll_e2e' });
-    const endpoint = await fastify.webhook.services.endpoint.create(
-      { tenantId: 'tenant_test' },
-      { applicationId: String(app.id), name: 'poll e2e', kind: 'polling', url: 'https://example.com/poll', eventTypes: ['poll.tick'] }
-    );
+    const endpoint = await fastify.webhook.services.endpoint.create({ tenantId: 'tenant_test' }, { applicationId: String(app.id), name: 'poll e2e', kind: 'polling', url: 'https://example.com/poll', eventTypes: ['poll.tick'] });
     const credentials = await fastify.inject({
       method: 'POST',
       url: '/api/v1/webhook/polling-endpoint/credentials',
@@ -281,9 +278,7 @@ describe('列表返回结构一致性', () => {
       url: `/api/v1/webhook/stream/${stream.id}/sink/create`,
       payload: { name: 'sink', type: 'datadog', config: { url: 'https://example.com/sink' } }
     });
-    const body = (
-      await fastify.inject({ method: 'GET', url: `/api/v1/webhook/stream/${stream.id}/sink/list` })
-    ).json();
+    const body = (await fastify.inject({ method: 'GET', url: `/api/v1/webhook/stream/${stream.id}/sink/list` })).json();
     expect(body.pageData).to.be.an('array').with.length(1);
     expect(body.totalCount).to.equal(1);
     expect(body.pageData[0].type).to.equal('datadog');
@@ -309,5 +304,64 @@ describe('列表返回结构一致性', () => {
     const body = (await fastify.inject({ method: 'GET', url: '/api/v1/webhook/environment/list' })).json();
     expect(body.pageData).to.be.an('array').with.length.greaterThan(0);
     expect(body.totalCount).to.equal(body.pageData.length);
+  });
+
+  it('业务错误按语义映射状态码：不存在 404 / 缺参 400 / 幂等冲突 409', async () => {
+    const missing = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/message/expunge',
+      payload: { id: '999999999999999999' }
+    });
+    expect(missing.statusCode).to.equal(404);
+
+    const detail = await fastify.inject({ method: 'GET', url: '/api/v1/webhook/endpoint/detail?id=999999999999999999' });
+    expect(detail.statusCode).to.equal(404);
+
+    const badRequest = await fastify.inject({ method: 'POST', url: '/api/v1/webhook/message/create', payload: { applicationId: '1' } });
+    expect(badRequest.statusCode).to.equal(400);
+
+    const application = (await fastify.inject({ method: 'POST', url: '/api/v1/webhook/application/create', payload: { name: 'idem-app', uid: 'idem_app_http' } })).json();
+    const headers = { 'idempotency-key': 'http-idem-1' };
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/message/create',
+      headers,
+      payload: { applicationId: String(application.id), type: 'idem.test', payload: { v: 1 } }
+    });
+    const conflict = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/message/create',
+      headers,
+      payload: { applicationId: String(application.id), type: 'idem.test', payload: { v: 2 } }
+    });
+    expect(conflict.statusCode).to.equal(409);
+  });
+
+  it('attempt/list 时间筛选按创建时间，未投递记录不会被漏掉', async () => {
+    const application = (
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/v1/webhook/application/create',
+        payload: { name: 'time-app', uid: 'time_app_http' }
+      })
+    ).json();
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/endpoint/create',
+      payload: { applicationId: String(application.id), name: 'time-ep', url: 'https://example.com/time', eventTypes: ['time.test'] }
+    });
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/message/create',
+      payload: { applicationId: String(application.id), type: 'time.test', payload: { k: 1 } }
+    });
+
+    const startTime = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const inWindow = (await fastify.inject({ method: 'GET', url: `/api/v1/webhook/attempt/list?startTime=${startTime}` })).json();
+    expect(inWindow.totalCount).to.be.greaterThan(0);
+
+    const future = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const outWindow = (await fastify.inject({ method: 'GET', url: `/api/v1/webhook/attempt/list?startTime=${future}` })).json();
+    expect(outWindow.totalCount).to.equal(0);
   });
 });

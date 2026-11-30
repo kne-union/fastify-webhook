@@ -12,6 +12,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook Ingest Source',
-    indexes: [{ fields: ['tenant_id', 'uid'], unique: true }, { fields: ['tenant_id', 'type'] }]
+    indexes: [{ fields: ['tenant_id', 'uid'], unique: true, where: { deleted_at: null } }, { fields: ['tenant_id', 'type'] }]
   }
 });

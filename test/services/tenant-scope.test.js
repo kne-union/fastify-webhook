@@ -181,4 +181,36 @@ describe('租户作用域：全局与租户共用一套实现', () => {
     expect(saveError).to.be.an('error');
     expect(saveError.message).to.equal('环境不存在');
   });
+
+  it('端点 uid 全局唯一：跨租户占用返回 409 而不是撞库 500', async () => {
+    fastify = await buildApp({});
+    const services = fastify.webhook.services;
+    const authA = { tenantId: 'tenant_a' };
+    const authB = { tenantId: 'tenant_b' };
+    const appA = await services.application.create(authA, { name: 'a-app' });
+    const appB = await services.application.create(authB, { name: 'b-app' });
+    await services.endpoint.create(authA, {
+      applicationId: appA.id,
+      name: 'a-ep',
+      uid: 'shared-inbound-uid',
+      url: 'https://example.com/a',
+      eventTypes: ['x']
+    });
+
+    let error = null;
+    try {
+      await services.endpoint.create(authB, {
+        applicationId: appB.id,
+        name: 'b-ep',
+        uid: 'shared-inbound-uid',
+        url: 'https://example.com/b',
+        eventTypes: ['x']
+      });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).to.exist;
+    expect(error.statusCode).to.equal(409);
+    expect(await fastify.webhook.models.endpoint.count({ where: { uid: 'shared-inbound-uid' } })).to.equal(1);
+  });
 });

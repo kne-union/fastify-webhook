@@ -101,4 +101,32 @@ module.exports = fp(async (fastify, options) => {
       });
     }
   );
+
+  fastify.post(
+    `${publicPrefix}/polling/:token/seek`,
+    {
+      schema: {
+        tags: [TAG],
+        summary: '回退 Polling offset',
+        description: '将 consumer offset 回退到指定位置；区间内已 ack 的 attempt 复位为 pending 以便重放',
+        body: {
+          type: 'object',
+          properties: {
+            consumerId: { type: 'string' },
+            offset: { type: 'string', description: '目标 offset（雪花 ID 字符串）' }
+          },
+          required: ['consumerId', 'offset']
+        }
+      }
+    },
+    async request => {
+      const apiKey = request.headers['x-webhook-api-key'] || request.headers['authorization']?.replace(/^Bearer\s+/i, '');
+      return services.polling.seek({
+        token: request.params.token,
+        apiKey,
+        consumerId: request.body.consumerId,
+        offset: request.body.offset
+      });
+    }
+  );
 });

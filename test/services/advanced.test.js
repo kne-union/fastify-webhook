@@ -170,6 +170,35 @@ describe('高级功能集成测试', () => {
       expect(providers).to.include('stripe');
       expect(providers).to.include('genericWebhook');
     });
+
+    it('genericWebhook（无签名配置）也能创建并接收回调', async () => {
+      // PROVIDERS.genericWebhook 的配置是 null，不能用真值判断，否则列表公开了却创建不了
+      const auth = { tenantId: 'tenant_test' };
+      const app = await fastify.webhook.services.application.create(auth, { name: 'generic-ingest' });
+      await fastify.webhook.services.endpoint.create(auth, {
+        applicationId: app.id,
+        name: 'generic-ingest-ep',
+        url: 'https://example.com/generic',
+        eventTypes: ['generic.evt']
+      });
+      const source = await fastify.webhook.services.ingest.create(auth, {
+        name: 'generic hooks',
+        type: 'genericWebhook',
+        destinations: [{ applicationId: String(app.id), eventType: 'generic.evt' }]
+      });
+      expect(source.token).to.be.a('string');
+
+      const response = await fastify.inject({
+        method: 'POST',
+        url: `/api/v1/webhook/ingest/api/v1/source/${source.id}/in/${source.token}`,
+        headers: { 'content-type': 'application/json' },
+        payload: JSON.stringify({ hello: 'generic' })
+      });
+      expect(response.statusCode).to.equal(200);
+      expect(JSON.parse(response.body).forwarded).to.equal(1);
+      const messages = await fastify.webhook.models.message.findAll({ where: { applicationId: app.id, source: 'ingest' } });
+      expect(messages).to.have.length(1);
+    });
   });
 
   describe('Play 调试器', () => {

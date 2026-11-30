@@ -45,8 +45,8 @@ module.exports = fp(async (fastify, options) => {
     }
     const urlToken = utils.generateToken();
     const apiKey = utils.generateToken();
-    // paranoid 软删仍占唯一索引，轮换凭证必须硬删
-    await models.pollingEndpoint.destroy({ where: { tenantId, endpointId }, force: true });
+    // 唯一索引只覆盖 deleted_at IS NULL，软删旧凭证即可让出键位并让旧 token 立即失效
+    await models.pollingEndpoint.destroy({ where: { tenantId, endpointId } });
     await models.pollingEndpoint.create({
       tenantId,
       endpointId,
@@ -172,5 +172,75 @@ module.exports = fp(async (fastify, options) => {
     return { offset: toOffset(consumer.offset) };
   };
 
-  fastify[options.name].services.polling = { createCredentials, consume, commit };
+  /**
+   * 回退 consumer offset 以便重放。
+   * 将 (target, previousOffset] 内已 success 的 attempt 复位为 pending，并校正消息状态。
+   */
+  const seek = async ({ token, apiKey, consumerId, offset }) => {
+    const credentials = await models.pollingEndpoint.findOne({ where: { tokenHash: utils.hashToken(token), status: 'active' } });
+    if (!credentials || !safeEqual(credentials.apiKeyHash, utils.hashToken(apiKey || ''))) {
+      const error = new Error('Polling 凭证无效');
+      error.statusCode = 401;
+      throw error;
+    }
+    if (!consumerId) {
+      const error = new Error('consumerId 不能为空');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (offset == null || offset === '') {
+      const error = new Error('offset 不能为空');
+      error.statusCode = 400;
+      throw error;
+    }
+    const consumer = await models.pollingConsumer.findOne({
+      where: { tenantId: credentials.tenantId, endpointId: credentials.endpointId, consumerId }
+    });
+    if (!consumer) {
+      const error = new Error('consumer 不存在');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const previousOffset = toOffset(consumer.offset);
+    const target = toOffset(offset);
+    let reset = 0;
+
+    if (compareOffset(previousOffset, target) > 0) {
+      const attempts = await models.attempt.findAll({
+        where: {
+          tenantId: credentials.tenantId,
+          endpointId: credentials.endpointId,
+          status: 'success',
+          id: { [Op.gt]: target, [Op.lte]: previousOffset }
+        }
+      });
+      for (const attempt of attempts) {
+        attempt.status = 'pending';
+        attempt.responseStatus = null;
+        attempt.responseBody = null;
+        attempt.responseHeaders = {};
+        attempt.endAt = null;
+        await attempt.save();
+        reset += 1;
+      }
+      const messageIds = [...new Set(attempts.map(item => item.messageId).filter(Boolean))];
+      for (const messageId of messageIds) {
+        const message = await models.message.findByPk(messageId);
+        if (message && message.status === 'success') {
+          message.status = 'pending';
+          await message.save();
+        }
+        await services.delivery.finalizeMessage(credentials.tenantId, messageId);
+      }
+    }
+
+    consumer.offset = target;
+    consumer.leaseOffset = target;
+    consumer.leaseExpiresAt = new Date();
+    await consumer.save();
+    return { offset: toOffset(consumer.offset), reset, previousOffset };
+  };
+
+  fastify[options.name].services.polling = { createCredentials, consume, commit, seek };
 });

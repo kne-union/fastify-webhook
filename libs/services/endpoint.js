@@ -36,8 +36,15 @@ module.exports = fp(async (fastify, options) => {
       payload.secret = generateSecret();
     }
     if (payload.uid) {
-      const exists = await models.endpoint.findOne({ where: tenantWhere(authenticatePayload, { uid: payload.uid }) });
+      // uid 是全局唯一（入站公共入口 /webhook/invoke/:uid 不带租户信息），
+      // 不能按租户预查，否则跨租户同 uid 会绕过预查直接撞库
+      const exists = await models.endpoint.findOne({ where: { uid: payload.uid } });
       if (exists) {
+        if (String(exists.tenantId || '') !== String(payload.tenantId || '')) {
+          const error = new Error('端点 uid 已被其他租户占用');
+          error.statusCode = 409;
+          throw error;
+        }
         return decorate(exists);
       }
     }
@@ -50,7 +57,9 @@ module.exports = fp(async (fastify, options) => {
         apiKeyHash: utils.hashToken(generateToken())
       });
     }
-    return decorate(record);
+    // 创建响应是拿到签名密钥明文的唯一时机：详情/列表/保存统一脱敏，
+    // 若这里也掩码，自动生成的密钥调用方永远拿不到，只能靠轮换重置
+    return { ...decorate(record), secret: record.secret };
   };
 
   const save = async (authenticatePayload, data) => {
@@ -163,6 +172,9 @@ module.exports = fp(async (fastify, options) => {
       throw new Error('必须提供 id 或 uid');
     }
     const record = await models.endpoint.findOne({ where });
+    if (!record) {
+      throw new Error('端点不存在');
+    }
     return decorate(record);
   };
 

@@ -22,7 +22,7 @@ npm i --save @kne/fastify-webhook
 
 插件以 `@kne/fastify-namespace` 组织模型、工具、服务与控制器，依赖 `fastify-sequelize` 建表，兼容 PostgreSQL、MySQL、SQLite。
 
-**统计**：概览走 `POST {prefix}/stats/overview`，用 SQL 聚合窗口内消息与投递的**当前状态分布**（不是状态变更次数；`applicationId` / `endpointId` 可过滤）。无匹配端点的消息记为 `aborted`（区别于真实投递 `success`）。业务表兼容 **SQLite / PostgreSQL**（headers 窄写在 PG 用行锁、SQLite 用进程内串行）。投递统计按 `tenant_id + created_at` 走 `attempt` 的 `(tenant_id, created_at)` 部分索引；`autoUpgrade: false` 的老库需自行建该索引。合规清除：`message/expunge*` 清载荷，`attempt/clear-response-body` 清响应体；运营订阅支持完整 CRUD / 轮换密钥 / headers。
+**统计**：概览走 `POST {prefix}/stats/overview`，用 SQL 聚合窗口内消息与投递的**当前状态分布**（不是状态变更次数；`applicationId` / `endpointId` 可过滤）；单端点健康度走 `POST {prefix}/stats/endpoint`。无匹配端点的消息记为 `aborted`（区别于真实投递 `success`）。业务表兼容 **SQLite / PostgreSQL**（headers 窄写在 PG 用行锁、SQLite 用进程内串行）。投递统计按 `tenant_id + created_at` 走 `attempt` 的 `(tenant_id, created_at)` 部分索引；**所有唯一索引都带 `WHERE deleted_at IS NULL`**，软删记录不占键位（软删后可复用同一 `uid` / 幂等键）；`autoUpgrade: false` 的老库需自行建该索引并重建唯一索引。合规清除：`message/expunge*` 清载荷，`attempt/clear-response-body` 清响应体；运营订阅支持完整 CRUD / 轮换密钥 / headers。Sink 支持 `detail` 与窄写后完整回读；Polling 支持 `seek` 回退 offset；环境支持 `export` / `import` 快照（密钥不导出，导入时重新生成）。
 
 **异步任务**：`recover-failed` / `replay-missing` / `import-openapi` **只用宿主已挂载的** `fastify.task`（optional peer **`@kne/fastify-task>=3`**，需 `append`；webhook **不会**内嵌 register task）。满足条件时 `append` 注册脚本目录 `libs/tasks/*` 并返回 `{ taskId, status:'pending', async:true }`（`targetType: webhook`）；无 task / 无 `append` / `append` 抛错 / `create` 失败时**回落同步**（不会 500），超过硬上限（500）报错。OpenAPI 导入：文档 ≤64KB 直接写入 `task.input.document`（重试、多实例都可用），更大才传进程内 `documentRef`（60 分钟 TTL，仅创建它的实例能取到）。
 
@@ -294,9 +294,10 @@ const portal = await fastify.webhook.authentication.appPortalAccess('cus_123', {
 
 ##### 统计
 
-| 方法 | 路径              | 说明                                                                                                                                                                 | 主要参数                                              |
-| ---- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| POST | `/stats/overview` | 概览：窗口内消息/投递的**当前状态分布**（SQL 聚合）+ 事件 top + 端点/应用计数 + attention；`applicationId` 对消息与投递均生效；`endpointId` 进一步限定投递与端点计数 | `startTime`、`endTime`、`applicationId`、`endpointId` |
+| 方法 | 路径              | 说明                                                                                                                                                                 | 主要参数                                                      |
+| ---- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| POST | `/stats/overview` | 概览：窗口内消息/投递的**当前状态分布**（SQL 聚合）+ 事件 top + 端点/应用计数 + attention；`applicationId` 对消息与投递均生效；`endpointId` 进一步限定投递与端点计数 | `startTime`、`endTime`、`applicationId`、`endpointId`         |
+| POST | `/stats/endpoint` | 单端点健康度：复用 overview 的 attempt 聚合，返回 `successRatio` 等                                                                                                  | `endpointId`（必填）、`startTime`、`endTime`、`applicationId` |
 
 ##### Ingest
 
@@ -323,17 +324,19 @@ const portal = await fastify.webhook.authentication.appPortalAccess('cus_123', {
 | POST | `/stream/:streamId/sink/headers/save`        | 仅更新 `config.headers`（默认 merge）                                                                           | `id`、`headers`、`mode`                                                      |
 | POST | `/stream/:streamId/sink/transformation/save` | 仅更新 `transformation`                                                                                         | `id`、`transformation`                                                       |
 | POST | `/stream/:streamId/sink/remove`              | 删除 Sink                                                                                                       | `id`（必填）                                                                 |
-| GET  | `/stream/:streamId/sink/list`                | 查询 Stream 下的 Sink                                                                                           | 无                                                                           |
+| GET  | `/stream/:streamId/sink/list`                | 查询 Stream 下的 Sink（含完整 config / transformation）                                                         | 无                                                                           |
+| GET  | `/stream/:streamId/sink/detail`              | 按 ID 查询 Sink（含完整 config / transformation）                                                               | `id`（必填）                                                                 |
 | POST | `/stream/:streamId/events`                   | 批量写入事件并按 Sink 配置分发                                                                                  | `events`（数组）                                                             |
 
 ##### Polling
 
-| 方法 | 路径                            | 说明                                                            | 主要参数                                                    |
-| ---- | ------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------- |
-| GET  | `/polling-endpoint/list`        | 分页查询 polling 端点（等价 `endpoint/list?kind=polling`）      | `name`、`applicationId`、`status`、`currentPage`、`perPage` |
-| POST | `/polling-endpoint/credentials` | 生成唯一拉取 URL 与 API Key（仅此一次明文）                     | `endpointId`（必填）                                        |
-| GET  | `/polling/:token`               | consumer 拉取一批消息                                           | 请求头 `x-webhook-api-key`；查询 `consumerId`、`batchSize`  |
-| POST | `/polling/:token/commit`        | 提交消费成功后的 offset（offset 为雪花 ID，须按字符串原样回传） | `consumerId`、`offset`（string）                            |
+| 方法 | 路径                            | 说明                                                            | 主要参数                                                     |
+| ---- | ------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------ |
+| GET  | `/polling-endpoint/list`        | 分页查询 polling 端点（等价 `endpoint/list?kind=polling`）      | `name`、`applicationId`、`status`、`currentPage`、`perPage`  |
+| POST | `/polling-endpoint/credentials` | 生成唯一拉取 URL 与 API Key（仅此一次明文）                     | `endpointId`（必填）                                         |
+| GET  | `/polling/:token`               | consumer 拉取一批消息                                           | 请求头 `x-webhook-api-key`；查询 `consumerId`、`batchSize`   |
+| POST | `/polling/:token/commit`        | 提交消费成功后的 offset（offset 为雪花 ID，须按字符串原样回传） | `consumerId`、`offset`（string）                             |
+| POST | `/polling/:token/seek`          | 回退 offset；区间内已 ack 的 attempt 复位为 pending 以便重放    | `consumerId`、`offset`（string）；请求头 `x-webhook-api-key` |
 
 ##### App Portal
 
@@ -345,29 +348,31 @@ const portal = await fastify.webhook.authentication.appPortalAccess('cus_123', {
 
 ##### 运营事件与变换
 
-| 方法 | 路径                                 | 说明                                                | 主要参数                                                   |
-| ---- | ------------------------------------ | --------------------------------------------------- | ---------------------------------------------------------- |
-| POST | `/operational-webhook/subscribe`     | 订阅 `endpoint.disabled` 等运营事件                 | `url`（必填）、`eventTypes`、`secret`、`headers`、`status` |
-| GET  | `/operational-webhook/list`          | 查询当前作用域的订阅（含全局回退；密钥脱敏）        | 无                                                         |
-| GET  | `/operational-webhook/detail`        | 按 ID 查询订阅（密钥脱敏）                          | `id`（必填）                                               |
-| POST | `/operational-webhook/save`          | 更新 URL / 事件 / 状态 / headers                    | `id`（必填）、`url`、`eventTypes`、`status`、`headers`     |
-| POST | `/operational-webhook/remove`        | 删除订阅                                            | `id`（必填）                                               |
-| POST | `/operational-webhook/rotate-secret` | 轮换签名密钥，返回新明文（仅此一次）                | `id`（必填）                                               |
-| POST | `/operational-webhook/headers/save`  | 仅更新出站 headers（默认 merge，可 `mode=replace`） | `id`、`headers`（必填）、`mode`                            |
-| POST | `/transformation/save`               | 保存端点变换脚本                                    | `endpointId`、`code`、`enabled`、`variables`               |
-| GET  | `/transformation/get`                | 按端点获取变换脚本                                  | `endpointId`                                               |
-| POST | `/transformation/test`               | 用示例输入在沙箱中执行脚本                          | `endpointId`、`input`                                      |
+| 方法 | 路径                                 | 说明                                                                                    | 主要参数                                                   |
+| ---- | ------------------------------------ | --------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| POST | `/operational-webhook/subscribe`     | 订阅 `endpoint.disabled` 等运营事件；未传 `secret` 时自动生成并**在响应中明文返回一次** | `url`（必填）、`eventTypes`、`secret`、`headers`、`status` |
+| GET  | `/operational-webhook/list`          | 查询当前作用域的订阅（含全局回退；密钥脱敏）                                            | 无                                                         |
+| GET  | `/operational-webhook/detail`        | 按 ID 查询订阅（密钥脱敏）                                                              | `id`（必填）                                               |
+| POST | `/operational-webhook/save`          | 更新 URL / 事件 / 状态 / headers                                                        | `id`（必填）、`url`、`eventTypes`、`status`、`headers`     |
+| POST | `/operational-webhook/remove`        | 删除订阅                                                                                | `id`（必填）                                               |
+| POST | `/operational-webhook/rotate-secret` | 轮换签名密钥，返回新明文（仅此一次）                                                    | `id`（必填）                                               |
+| POST | `/operational-webhook/headers/save`  | 仅更新出站 headers（默认 merge，可 `mode=replace`）                                     | `id`、`headers`（必填）、`mode`                            |
+| POST | `/transformation/save`               | 保存端点变换脚本                                                                        | `endpointId`、`code`、`enabled`、`variables`               |
+| GET  | `/transformation/get`                | 按端点获取变换脚本                                                                      | `endpointId`                                               |
+| POST | `/transformation/test`               | 用示例输入在沙箱中执行脚本                                                              | `endpointId`、`input`                                      |
 
 ##### 环境与运维
 
-| 方法 | 路径                  | 说明                                                 | 主要参数                                  |
-| ---- | --------------------- | ---------------------------------------------------- | ----------------------------------------- |
-| POST | `/environment/create` | 创建隔离环境（写入当前租户）                         | `name`、`region`、`uid`、`settings`       |
-| GET  | `/environment/list`   | 查询当前租户下的环境                                 | 无                                        |
-| POST | `/environment/save`   | 更新当前租户下环境的名称 / 区域 / 外部 ID / settings | `id`、`name`、`region`、`uid`、`settings` |
-| POST | `/environment/remove` | 硬删除当前租户下环境；有关联应用时拒绝               | `id`                                      |
-| POST | `/scheduler/tick`     | 手动触发一次到期重试调度（含回收超时 `sending`）     | 无                                        |
-| POST | `/retention/cleanup`  | 清理过期 payload、幂等键与会话                       | 无                                        |
+| 方法 | 路径                  | 说明                                                                                                                      | 主要参数                                            |
+| ---- | --------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| POST | `/environment/create` | 创建隔离环境（写入当前租户）                                                                                              | `name`、`region`、`uid`、`settings`                 |
+| GET  | `/environment/list`   | 查询当前租户下的环境                                                                                                      | 无                                                  |
+| POST | `/environment/save`   | 更新当前租户下环境的名称 / 区域 / 外部 ID / settings                                                                      | `id`、`name`、`region`、`uid`、`settings`           |
+| POST | `/environment/remove` | 硬删除当前租户下环境；有关联应用时拒绝                                                                                    | `id`                                                |
+| POST | `/environment/export` | 导出环境快照（应用/端点/变换/channels；密钥占位）                                                                         | `id`（必填）                                        |
+| POST | `/environment/import` | 导入快照；`create`/`upsert`；新建端点重发密钥；环境/应用/端点 `uid` 已被占用时自动追加后缀并在 `plan.*.remappedFrom` 标记 | `snapshot`、`mode`、`targetEnvironmentId`、`dryRun` |
+| POST | `/scheduler/tick`     | 手动触发一次到期重试调度（含回收超时 `sending`）                                                                          | 无                                                  |
+| POST | `/retention/cleanup`  | 清理过期 payload、幂等键与会话                                                                                            | 无                                                  |
 
 ##### 自定义域名
 
@@ -400,13 +405,16 @@ const portal = await fastify.webhook.authentication.appPortalAccess('cus_123', {
 
 #### 请求与响应约定
 
-| 项         | 说明                                                                                                 |
-| ---------- | ---------------------------------------------------------------------------------------------------- |
-| 请求体格式 | `application/json`，验签接口必须使用原始请求体                                                       |
-| 幂等键     | 请求头 `Idempotency-Key`，12 小时内相同键与内容返回同一结果                                          |
-| 成功响应   | `{ code: 0, msg, data }` 形式，列表 `data` 含 `pageData` 与 `totalCount`                             |
-| 鉴权       | 管理接口由 `getAuthenticate` 决定；公共接口免管理鉴权，但校验各自 token / 签名                       |
-| 租户       | 由 `getTenantId(request)` 注入，空字符串为全局；业务资源严格按作用域过滤，目录类资源租户优先回退全局 |
+| 项         | 说明                                                                                                                                                                                                       |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 请求体格式 | `application/json`，验签接口必须使用原始请求体                                                                                                                                                             |
+| 幂等键     | 请求头 `Idempotency-Key`，12 小时内相同键与内容返回同一结果；同键不同内容返回 `409`；并发同键只真正建一条消息，后到请求等待先到请求落库（最长 `idempotencyInflightWaitMs`），超时返回 `409` 而不是重复投递 |
+| 成功响应   | `{ code: 0, msg, data }` 形式，列表 `data` 含 `pageData` 与 `totalCount`                                                                                                                                   |
+| 错误状态码 | 资源不存在 `404`、已存在/冲突 `409`、参数缺失或非法 `400`、签名或会话无效 `401`、未识别异常才 `500`；`500` 只返回通用文案，细节进日志                                                                      |
+| 限流       | 端点 `throttleRate` 超出窗口容量时把投递顺延（`retryCount` 不变、`nextAttemptAt` 后移），不阻塞调度；应用级 `throttleRate` 按应用共享窗口，多端点不会放大吞吐                                              |
+| 时间筛选   | 列表的 `startTime` / `endTime` 一律按记录创建时间过滤，未投递记录同样可见                                                                                                                                  |
+| 鉴权       | 管理接口由 `getAuthenticate` 决定；公共接口免管理鉴权，但校验各自 token / 签名                                                                                                                             |
+| 租户       | 由 `getTenantId(request)` 注入，空字符串为全局；业务资源严格按作用域过滤，目录类资源租户优先回退全局                                                                                                       |
 
 #### 程序化 API
 
@@ -485,3 +493,28 @@ const portal = await fastify.webhook.authentication.appPortalAccess('cus_123', {
 | `utils.decodeSecret`    | `(secret)`                                                  | Buffer                | 解码 `whsec_` 密钥       |
 | `utils.isPrivateUrl`    | `(url)`                                                     | boolean               | SSRF 私网地址识别        |
 | `utils.endpointMatches` | `(endpoint, message)`                                       | boolean               | 事件类型与 channels 匹配 |
+
+##### 运行时选项（错误 / 幂等 / 限流）
+
+| 选项                        | 默认值 | 说明                                                                                                             |
+| --------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
+| `idempotencyInflightWaitMs` | `2000` | 并发同键请求等待先到请求落库的最长时间；超时返回 `409`，避免重复建消息                                           |
+| `idempotencyStaleMs`        | 5 分钟 | 幂等占位超过该时长仍无结果（进程崩溃）时被接管，避免同键永久返回「处理中」                                       |
+| `throttleStore`             | `null` | 多实例共享限流窗口，需实现 `{ consume(key, rate, windowMs) => 0 \| waitMs }`（如 Redis）；不传则用进程内滑动窗口 |
+| `staleSendingTimeoutMs`     | 5 分钟 | `sending` 超过该时长视为卡死，回收为 `retrying`                                                                  |
+
+##### 唯一索引与软删
+
+业务表统一 `paranoid` 软删，**所有唯一索引都带 `WHERE deleted_at IS NULL`**（部分索引，SQLite / PostgreSQL 生效），因此软删记录不占用键位：同一个 `(tenant_id, uid)`、`(tenant_id, event_id)`、`(tenant_id, endpoint, key)` 在记录被软删后可以重新写入，不会撞唯一键。MySQL 不支持部分索引，`sequelize` 会丢弃 `where`，退化为整表唯一（与旧行为一致）。
+
+`autoUpgrade: false` 的老库需要重建这些唯一索引，例如幂等表：
+
+```sql
+DROP INDEX IF EXISTS t_webhook_idempotency_tenant_id_endpoint_key;
+CREATE UNIQUE INDEX t_webhook_idempotency_tenant_id_endpoint_key
+  ON t_webhook_idempotency (tenant_id, endpoint, key)
+  WHERE deleted_at IS NULL;
+```
+
+错误响应统一为 `{ statusCode, error, message }`：
+`401` 签名/会话类、`404` 资源不存在、`409` 已存在或幂等冲突、`400` 参数缺失或非法；其余为 `500`，`500` 只返回通用文案，内部细节（SQL、下游地址、堆栈）只写日志。Sequelize 唯一键冲突归一化为 `409` 并给出字段名，不再返回 `500` 或裸 `Validation error`。

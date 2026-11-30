@@ -164,6 +164,21 @@ module.exports = fp(async (fastify, options) => {
     return models.sink.findAll({ where, order: [['createdAt', 'DESC']] });
   };
 
+  const getSink = async (authenticatePayload, { id, streamId } = {}) => {
+    if (!id) {
+      throw new Error('缺少 Sink ID');
+    }
+    const where = tenantWhere(authenticatePayload, { id });
+    if (streamId != null && streamId !== '') {
+      where.streamId = streamId;
+    }
+    const record = await models.sink.findOne({ where });
+    if (!record) {
+      throw new Error('Sink 不存在');
+    }
+    return record;
+  };
+
   /** 写入批量事件到 Stream */
   const publishEvents = async (authenticatePayload, streamId, events) => {
     if (!Array.isArray(events) || !events.length) {
@@ -206,6 +221,7 @@ module.exports = fp(async (fastify, options) => {
     saveSinkTransformation,
     removeSink,
     listSinks,
+    getSink,
     publishEvents
   };
 });

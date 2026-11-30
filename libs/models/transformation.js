@@ -8,6 +8,6 @@ module.exports = ({ DataTypes, definePrimaryType, options }) => ({
   },
   options: {
     comment: 'Webhook Transformation 脚本',
-    indexes: [{ fields: ['tenant_id', 'endpoint_id'], unique: true }]
+    indexes: [{ fields: ['tenant_id', 'endpoint_id'], unique: true, where: { deleted_at: null } }]
   }
 });
