@@ -1,51 +1,60 @@
 const fp = require('fastify-plugin');
 const path = require('node:path');
 
-module.exports = fp(async (fastify, options) => {
-  options = Object.assign(
-    {},
-    {
-      prefix: '/api/webhook',
-      dbTableNamePrefix: 't_',
-      name: 'webhook',
-      hooks: {},
-      rawBodyField: 'rawBody',
-      getUserAuthenticate: () => {
-        if (!fastify.account) {
-          throw new Error('fastify-account plugin must be registered before fastify-trtc,or set options.getUserAuthenticate');
-        }
-        return fastify.account.authenticate.user;
+module.exports = fp(
+  async (fastify, rawOptions) => {
+    const options = Object.assign(
+      {},
+      {
+        name: 'webhook',
+        dbTableNamePrefix: 't_webhook_',
+        prefix: '/api/v1/webhook',
+        publicPrefix: '/api/v1/webhook',
+        region: 'default',
+        enableTransformations: true,
+        transformTimeout: 1000,
+        schedulerInterval: 1000,
+        schedulerBatchSize: 100,
+        autoDisable: true,
+        allowPrivateUrl: false,
+        timestampTolerance: 5 * 60 * 1000,
+        // 生产默认关闭 alter sync，避免误改现网表结构；本地/测试显式传 true
+        autoUpgrade: false,
+        getTenantId: request => request.tenantId || request.tenantUserInfo?.tenantId || request.userInfo?.tenantId || '',
+        getAuthenticate: () => [],
+        onInbound: null
       },
-      getAdminAuthenticate: () => {
-        if (!fastify.account) {
-          throw new Error('fastify-account plugin must be registered before fastify-trtc,or set options.getAdminAuthenticate');
-        }
-        return fastify.account.authenticate.admin;
-      },
-      getUserModel: () => {
-        if (!fastify.account) {
-          throw new Error('fastify-account plugin must be registered before fastify-trtc,or set options.getUserModel');
-        }
-        return fastify.account.models.user;
-      }
-    },
-    options
-  );
+      rawOptions
+    );
 
-  fastify.register(require('@kne/fastify-namespace'), {
-    options,
-    name: options.name,
-    modules: [
-      ['controllers', path.resolve(__dirname, './libs/controllers')],
-      [
-        'models',
-        await fastify.sequelize.addModels(path.resolve(__dirname, './libs/models'), {
-          prefix: options.dbTableNamePrefix,
-          modelPrefix: options.name,
-          getUserModel: options.getUserModel
-        })
-      ],
-      ['services', path.resolve(__dirname, './libs/services')]
-    ]
-  });
-});
+    if (typeof rawOptions.getTenantId !== 'function' && rawOptions.tenantId != null) {
+      // 允许通过 tenantId 常量配置固定租户
+      options.getTenantId = () => String(rawOptions.tenantId);
+    }
+
+    if (options.autoUpgrade) {
+      fastify.addHook('onReady', async () => {
+        await fastify.sequelize.instance.sync({ alter: true });
+      });
+    }
+
+    // helpers 先注册：为 services 提供 context
+    fastify.register(require('@kne/fastify-namespace'), {
+      name: options.name,
+      options,
+      modules: [
+        [
+          'models',
+          await fastify.sequelize.addModels(path.resolve(__dirname, './libs/models'), {
+            prefix: options.dbTableNamePrefix
+          })
+        ],
+        ['utils', path.resolve(__dirname, './libs/utils/index.js')],
+        ['context', path.resolve(__dirname, './libs/helpers/context.js')],
+        ['services', path.resolve(__dirname, './libs/services')],
+        ['controllers', path.resolve(__dirname, './libs/controllers')]
+      ]
+    });
+  },
+  { name: 'fastify-webhook' }
+);

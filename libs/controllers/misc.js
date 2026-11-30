@@ -1,0 +1,81 @@
+'use strict';
+
+const fp = require('fastify-plugin');
+const { any, str, success, empty } = require('../schema/response');
+const { auth: buildAuth, getAuthenticate: buildAuthenticate } = require('./_helper');
+
+const TAG_TRANSFORM = 'Webhook-变换脚本';
+const TAG_OPS = 'Webhook-运维';
+
+module.exports = fp(async (fastify, options) => {
+  const { services, models } = fastify[options.name];
+  const auth = request => buildAuth(options, request);
+  const w = buildAuthenticate(options, 'write');
+  const r = buildAuthenticate(options, 'read');
+
+  // Transformation
+  fastify.post(`${options.prefix}/transformation/save`, {
+    onRequest: w,
+    schema: { tags: [TAG_TRANSFORM], summary: '保存变换脚本', description: '在沙箱中运行 JavaScript handler 修改请求',
+      body: { type: 'object', properties: { endpointId: any('端点 ID'), code: str('脚本代码'), enabled: { type: 'boolean' }, variables: { type: 'object' } }, required: ['endpointId'] },
+      response: success('保存成功', { type: 'object', additionalProperties: true }) }
+  }, async request => services.transform.save(auth(request), request.body));
+
+  fastify.get(`${options.prefix}/transformation/get`, {
+    onRequest: r,
+    schema: { tags: [TAG_TRANSFORM], summary: '获取变换脚本', description: '按端点获取变换脚本配置',
+      querystring: { type: 'object', properties: { endpointId: any('端点 ID') }, required: ['endpointId'] } }
+  }, async request => services.transform.get(auth(request), request.query));
+
+  fastify.post(`${options.prefix}/transformation/test`, {
+    onRequest: r,
+    schema: { tags: [TAG_TRANSFORM], summary: '测试变换脚本', description: '用示例输入在沙箱中执行脚本，返回变换结果',
+      body: { type: 'object', properties: { code: str('脚本代码'), input: { type: 'object' }, variables: { type: 'object' } }, required: ['code'] } }
+  }, async request => {
+    const result = await services.transform.run(request.body.code, request.body.input || {}, request.body.variables || {});
+    return { result };
+  });
+
+  // 手动触发调度 tick
+  fastify.post(`${options.prefix}/scheduler/tick`, {
+    onRequest: w,
+    schema: { tags: [TAG_OPS], summary: '手动触发重试调度', description: '扫描并执行所有到期的重试任务',
+      response: success('执行完成', { type: 'object', additionalProperties: true }) }
+  }, async () => services.scheduler.tick());
+
+  // 保留清理
+  fastify.post(`${options.prefix}/retention/cleanup`, {
+    onRequest: w,
+    schema: { tags: [TAG_OPS], summary: '手动执行保留清理', description: '清理超出保留期的 payload、过期幂等键与会话',
+      response: success('清理完成', { type: 'object', additionalProperties: true }) }
+  }, async () => services.retention.cleanup());
+
+  // 环境管理
+  fastify.post(`${options.prefix}/environment/create`, {
+    onRequest: w,
+    schema: { tags: [TAG_OPS], summary: '创建环境', description: '创建顶层隔离环境',
+      body: { type: 'object', properties: { name: str('名称'), region: str('区域'), uid: str('外部 ID'), settings: { type: 'object' } }, required: ['name'] },
+      response: success('创建成功', { type: 'object', additionalProperties: true }) }
+  }, async request => models.environment.create(request.body));
+
+  fastify.get(`${options.prefix}/environment/list`, {
+    onRequest: r,
+    schema: { tags: [TAG_OPS], summary: '环境列表', description: '查询全部环境' }
+  }, async () => ({ list: await models.environment.findAll() }));
+
+  fastify.post(`${options.prefix}/environment/save`, {
+    onRequest: w,
+    schema: { tags: [TAG_OPS], summary: '保存环境设置', description: '更新环境的重试/变换/保留/自动禁用开关',
+      body: { type: 'object', properties: { id: any('ID'), name: str('名称'), settings: { type: 'object' } }, required: ['id'] },
+      response: success('保存成功', { type: 'object', additionalProperties: true }) }
+  }, async request => {
+    const record = await models.environment.findByPk(request.body.id);
+    if (!record) {
+      throw new Error('环境不存在');
+    }
+    if (request.body.name !== undefined) record.name = request.body.name;
+    if (request.body.settings !== undefined) record.settings = request.body.settings;
+    await record.save();
+    return record;
+  });
+});
