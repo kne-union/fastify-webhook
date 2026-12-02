@@ -1,6 +1,6 @@
 {
   "name": "@kne/fastify-webhook",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Fastify Webhook 引擎：应用/端点/消息/投递/重试/Ingest/Stream/Polling/Portal/Play 调试器的全量实现",
   "main": "index.js",
   "scripts": {

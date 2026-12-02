@@ -97,6 +97,13 @@ const eventType = obj('事件类型', {
   status: str('状态')
 });
 
+const channel = obj('Channel', {
+  id: any('Channel ID'),
+  applicationId: any('所属应用 ID'),
+  name: str('Channel 名称'),
+  description: str('描述')
+});
+
 module.exports = {
   str,
   num,
@@ -112,9 +119,11 @@ module.exports = {
   message,
   attempt,
   eventType,
+  channel,
   applicationList: pagination('应用列表', application, '应用'),
   endpointList: pagination('端点列表', endpoint, '端点'),
   messageList: pagination('消息列表', message, '消息'),
   attemptList: pagination('投递记录列表', attempt, '记录'),
-  eventTypeList: pagination('事件类型列表', eventType, '事件类型')
+  eventTypeList: pagination('事件类型列表', eventType, '事件类型'),
+  channelList: pagination('Channel 列表', channel, 'Channel')
 };
