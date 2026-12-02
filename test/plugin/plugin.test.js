@@ -108,6 +108,26 @@ describe('应用与端点 CRUD', () => {
     expect(list.json().totalCount).to.be.greaterThan(0);
   });
 
+  it('创建 Channel 并列表查询', async () => {
+    const app = await fastify.webhook.services.application.create({ tenantId: 'tenant_test' }, { name: 'Channel 应用', uid: 'cus_channel' });
+    const created = await fastify.inject({
+      method: 'POST',
+      url: '/api/v1/webhook/channel/create',
+      payload: { applicationId: String(app.id), name: 'email', description: '邮件渠道' }
+    });
+    expect(created.statusCode).to.equal(200);
+    expect(created.json().name).to.equal('email');
+    expect(String(created.json().applicationId)).to.equal(String(app.id));
+
+    const list = await fastify.inject({
+      method: 'GET',
+      url: `/api/v1/webhook/channel/list?applicationId=${encodeURIComponent(String(app.id))}`
+    });
+    expect(list.statusCode).to.equal(200);
+    expect(list.json().totalCount).to.be.greaterThan(0);
+    expect(list.json().pageData.some(item => item.name === 'email')).to.equal(true);
+  });
+
   it('创建端点（自动生成密钥）', async () => {
     const app = await fastify.webhook.services.application.create({ tenantId: 'tenant_test' }, { name: '端点测试应用', uid: 'cus_ep' });
     const response = await fastify.inject({

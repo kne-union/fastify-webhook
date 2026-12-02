@@ -14,6 +14,16 @@
 | GET  | `/application/list`   | 分页查询应用                                                                                       | `name`、`uid`、`status`、`environmentId`、`region`、`currentPage`、`perPage`                         |
 | GET  | `/application/detail` | 按 ID 或 `uid` 查询应用                                                                            | `id`、`uid`                                                                                          |
 
+#### Channel 管理
+
+| 方法 | 路径             | 说明                                                         | 主要参数                                                      |
+| ---- | ---------------- | ------------------------------------------------------------ | ------------------------------------------------------------- |
+| POST | `/channel/create` | 在指定应用下创建 Channel；同应用下名称不可重复（大小写敏感） | `applicationId`、`name`（必填）、`description`                |
+| POST | `/channel/save`   | 更新 Channel 名称或描述；不可改 `applicationId`              | `id`（必填）、`name`、`description`                           |
+| POST | `/channel/remove` | 删除 Channel                                                 | `id`（必填）                                                  |
+| GET  | `/channel/list`   | 分页查询 Channel                                             | `applicationId`、`name`、`currentPage`、`perPage`             |
+| GET  | `/channel/detail` | 按 ID 查询 Channel                                           | `id`（必填）                                                  |
+
 #### 端点管理
 
 | 方法 | 路径                      | 说明                                            | 主要参数                                                                                                                                                                                              |
