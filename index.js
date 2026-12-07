@@ -51,8 +51,18 @@ module.exports = fp(
 
     // 业务层大量 throw new Error('xxx 不存在')，默认会被当成 500。
     // 统一按语义归一化状态码，5xx 不回显内部信息（细节只进日志）。
-    const { resolveErrorStatus, serializeError } = require('./libs/utils/error');
+    // 注意：本包经 fastify-plugin 提升封装，setErrorHandler 会作用到宿主；
+    // 非 webhook 前缀请求必须交回 previous，避免整站 5xx 日志都打成「webhook 服务内部错误」。
+    const { resolveErrorStatus, serializeError, matchWebhookPath } = require('./libs/utils/error');
+    const previousErrorHandler = fastify.errorHandler;
+    const webhookPrefixes = [options.prefix, options.publicPrefix];
     fastify.setErrorHandler((error, request, reply) => {
+      if (!matchWebhookPath(request.url, webhookPrefixes)) {
+        if (typeof previousErrorHandler === 'function') {
+          return previousErrorHandler(error, request, reply);
+        }
+        throw error;
+      }
       const statusCode = resolveErrorStatus(error);
       if (statusCode >= 500) {
         request.log.error({ err: error }, 'webhook 服务内部错误');

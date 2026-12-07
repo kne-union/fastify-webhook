@@ -2,7 +2,7 @@
 
 const { expect } = require('chai');
 const { buildApp } = require('../helpers/app');
-const { resolveErrorStatus, serializeError } = require('../../libs/utils/error');
+const { resolveErrorStatus, serializeError, matchWebhookPath } = require('../../libs/utils/error');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -35,6 +35,16 @@ describe('错误归一化与限流维度', () => {
     it('未知异常仍然是 500', () => {
       expect(resolveErrorStatus(new Error('socket hang up'))).to.equal(500);
       expect(resolveErrorStatus(undefined)).to.equal(500);
+    });
+  });
+
+  describe('matchWebhookPath', () => {
+    it('仅匹配 webhook 前缀路径', () => {
+      expect(matchWebhookPath('/api/v1/webhook/apps', ['/api/v1/webhook'])).to.equal(true);
+      expect(matchWebhookPath('/api/v1/webhook?x=1', ['/api/v1/webhook'])).to.equal(true);
+      expect(matchWebhookPath('/api/v1/webhook', ['/api/v1/webhook'])).to.equal(true);
+      expect(matchWebhookPath('/api/v1/tenant/employee/list', ['/api/v1/webhook'])).to.equal(false);
+      expect(matchWebhookPath('/api/v1/webhook-other', ['/api/v1/webhook'])).to.equal(false);
     });
   });
 
@@ -107,6 +117,38 @@ describe('错误归一化与限流维度', () => {
       expect(response.statusCode).to.equal(500);
       expect(response.body).to.not.contain('ECONNREFUSED');
       fastify.webhook.services.message.create = original;
+    });
+
+    it('非 webhook 路径交回宿主 errorHandler，不误报 webhook 内部错误', async () => {
+      const Fastify = require('fastify');
+      fastify = Fastify({ logger: false });
+      let hostHandlerCalled = false;
+      fastify.setErrorHandler((error, request, reply) => {
+        hostHandlerCalled = true;
+        reply.code(503).send({ from: 'host', message: error.message });
+      });
+      await fastify.register(require('@kne/fastify-sequelize'), {
+        db: { dialect: 'sqlite', storage: ':memory:', logging: false }
+      });
+      if (!fastify.sequelize.syncPromise) {
+        fastify.sequelize.syncPromise = Promise.resolve();
+      }
+      await fastify.register(require('../../index'), {
+        prefix: '/api/v1/webhook',
+        publicPrefix: '/api/v1/webhook',
+        tenantId: 'tenant_test',
+        schedulerInterval: 0,
+        retentionInterval: 0,
+        autoload: false
+      });
+      fastify.get('/api/v1/tenant/boom', async () => {
+        throw new Error('business boom');
+      });
+      await fastify.ready();
+      const response = await fastify.inject({ method: 'GET', url: '/api/v1/tenant/boom' });
+      expect(hostHandlerCalled).to.equal(true);
+      expect(response.statusCode).to.equal(503);
+      expect(JSON.parse(response.body)).to.deep.equal({ from: 'host', message: 'business boom' });
     });
   });
 
