@@ -1,12 +1,11 @@
 'use strict';
 
-const fp = require('fastify-plugin');
 const { any, success, empty, application, applicationList } = require('../schema/response');
 const { auth: buildAuth, getAuthenticate: buildAuthenticate } = require('./_helper');
 
 const TAG = 'Webhook-应用管理';
 
-module.exports = fp(async (fastify, options) => {
+module.exports = async (fastify, options) => {
   const { services } = fastify[options.name];
   const auth = request => buildAuth(options, request);
   const getAuthenticate = () => buildAuthenticate(options, 'write');
@@ -124,4 +123,4 @@ module.exports = fp(async (fastify, options) => {
     },
     async request => services.application.detail(auth(request), request.query)
   );
-});
+};

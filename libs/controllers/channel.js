@@ -1,12 +1,11 @@
 'use strict';
 
-const fp = require('fastify-plugin');
 const { any, success, empty, channel, channelList } = require('../schema/response');
 const { auth: buildAuth, getAuthenticate: buildAuthenticate } = require('./_helper');
 
 const TAG = 'Webhook-Channel';
 
-module.exports = fp(async (fastify, options) => {
+module.exports = async (fastify, options) => {
   const { services } = fastify[options.name];
   const auth = request => buildAuth(options, request);
   const getAuthenticate = () => buildAuthenticate(options, 'write');
@@ -110,4 +109,4 @@ module.exports = fp(async (fastify, options) => {
     },
     async request => services.channel.detail(auth(request), request.query)
   );
-});
+};

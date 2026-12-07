@@ -1,12 +1,11 @@
 'use strict';
 
-const fp = require('fastify-plugin');
 const { success } = require('../schema/response');
 const { auth: buildAuth, getAuthenticate: buildAuthenticate } = require('./_helper');
 
 const TAG = 'Webhook-MCP与AI';
 
-module.exports = fp(async (fastify, options) => {
+module.exports = async (fastify, options) => {
   const { services } = fastify[options.name];
   const auth = request => buildAuth(options, request);
   const w = buildAuthenticate(options, 'write');
@@ -49,4 +48,4 @@ module.exports = fp(async (fastify, options) => {
       };
     }
   );
-});
+};
