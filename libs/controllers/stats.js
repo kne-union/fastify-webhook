@@ -1,12 +1,11 @@
 'use strict';
 
-const fp = require('fastify-plugin');
 const { str, any, success } = require('../schema/response');
 const { auth: buildAuth, getAuthenticate: buildAuthenticate } = require('./_helper');
 
 const TAG = 'Webhook-统计';
 
-module.exports = fp(async (fastify, options) => {
+module.exports = async (fastify, options) => {
   const { services } = fastify[options.name];
   const auth = request => buildAuth(options, request);
   const r = buildAuthenticate(options, 'read');
@@ -57,4 +56,4 @@ module.exports = fp(async (fastify, options) => {
     },
     async request => services.stats.endpointHealth(auth(request), request.body || {})
   );
-});
+};

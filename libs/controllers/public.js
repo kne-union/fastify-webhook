@@ -1,9 +1,8 @@
 'use strict';
 
-const fp = require('fastify-plugin');
 const { auth: buildAuth, getAuthenticate: buildAuthenticate } = require('./_helper');
 
-module.exports = fp(async (fastify, options) => {
+module.exports = async (fastify, options) => {
   const { services } = fastify[options.name];
   const auth = request => buildAuth(options, request);
   const r = buildAuthenticate(options, 'read');
@@ -54,4 +53,4 @@ module.exports = fp(async (fastify, options) => {
     },
     async request => services.inbound.listInbox(auth(request), request.query)
   );
-});
+};
