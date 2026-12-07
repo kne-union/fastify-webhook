@@ -88,4 +88,23 @@ const serializeError = (error, statusCode = resolveErrorStatus(error)) => {
   return body;
 };
 
-module.exports = { ERROR_STATUS_RULES, ORM_ERROR_STATUS, resolveErrorStatus, serializeError };
+/**
+ * 判断请求是否落在 webhook 插件路由前缀下。
+ * 插件经 fastify-plugin 提升封装后，setErrorHandler 会作用到宿主；
+ * 非 webhook 请求必须交回上一层 handler，避免日志/归一化误挂到整站。
+ */
+const matchWebhookPath = (url, prefixes = []) => {
+  const pathOnly = String(url || '').split('?')[0];
+  return (Array.isArray(prefixes) ? prefixes : [prefixes])
+    .filter(Boolean)
+    .map(prefix => String(prefix).replace(/\/$/, '') || '/')
+    .some(prefix => pathOnly === prefix || pathOnly.startsWith(`${prefix}/`));
+};
+
+module.exports = {
+  ERROR_STATUS_RULES,
+  ORM_ERROR_STATUS,
+  resolveErrorStatus,
+  serializeError,
+  matchWebhookPath
+};
