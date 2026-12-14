@@ -34,6 +34,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '创建端点',
         description: '创建接收端点，自动生成签名密钥；密钥仅创建时明文返回',
@@ -49,6 +50,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存端点',
         description: '更新端点配置，白名单之外的字段不修改',
@@ -63,7 +65,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/endpoint/remove`,
     {
       onRequest: w,
-      schema: { tags: [TAG], summary: '删除端点', description: '删除端点及其变换脚本与 Polling 凭证', body: { type: 'object', properties: { id: any('端点 ID') }, required: ['id'] }, response: empty() }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '删除端点', description: '删除端点及其变换脚本与 Polling 凭证', body: { type: 'object', properties: { id: any('端点 ID') }, required: ['id'] }, response: empty() }
     },
     async request => services.endpoint.remove(auth(request), request.body)
   );
@@ -73,6 +75,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '设置端点状态',
         description: '启用/禁用/暂停端点，启用时重置失败统计',
@@ -88,6 +91,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '轮换签名密钥',
         description: '轮换端点签名密钥，返回新的明文密钥（仅此一次）',
@@ -103,6 +107,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '端点列表',
         description: '分页查询端点，支持按应用/状态/形态过滤',
@@ -117,7 +122,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/endpoint/detail`,
     {
       onRequest: r,
-      schema: { tags: [TAG], summary: '端点详情', description: '按 id 或 uid 查询端点', querystring: { type: 'object', properties: { id: any('端点 ID'), uid: str('外部 ID') } }, response: success('查询成功', endpoint) }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '端点详情', description: '按 id 或 uid 查询端点', querystring: { type: 'object', properties: { id: any('端点 ID'), uid: str('外部 ID') } }, response: success('查询成功', endpoint) }
     },
     async request => services.endpoint.detail(auth(request), request.query)
   );
@@ -127,6 +132,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存端点请求头',
         description: '仅更新 headers；默认 merge，可传 mode=replace',
@@ -150,6 +156,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '发送测试事件',
         description: '向指定端点发送一条测试消息',

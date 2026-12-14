@@ -16,6 +16,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '投递记录列表',
         description: '分页查询投递尝试记录',
@@ -42,7 +43,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/attempt/detail`,
     {
       onRequest: r,
-      schema: { tags: [TAG], summary: '投递记录详情', description: '按 ID 查询单次投递记录', querystring: { type: 'object', properties: { id: any('记录 ID') }, required: ['id'] }, response: success('查询成功', attempt) }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '投递记录详情', description: '按 ID 查询单次投递记录', querystring: { type: 'object', properties: { id: any('记录 ID') }, required: ['id'] }, response: success('查询成功', attempt) }
     },
     async request => services.attempt.detail(auth(request), request.query)
   );
@@ -52,6 +53,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '单条重放',
         description: '重放一条投递记录，沿用原 webhook-id',
@@ -67,6 +69,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '批量恢复失败',
         description: '按时间与应用恢复所有失败消息',
@@ -82,6 +85,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '补发未投递消息',
         description: '补发从未投递到任何端点的消息（候选含 success / aborted）',
@@ -97,6 +101,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '按消息 ID 批量补发',
         description: '精确按 msgIds 补发；可选 endpointId 限定端点',
@@ -119,6 +124,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '清除投递响应体',
         description: '合规清除 responseBody；按 ids / messageId / applicationId+时间窗',

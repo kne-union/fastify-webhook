@@ -16,6 +16,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '创建 Channel',
         description: '在指定应用下创建 Channel；名称大小写敏感，同应用下不可重名',
@@ -40,6 +41,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存 Channel',
         description: '更新 Channel 名称或描述；不可改 applicationId',
@@ -64,6 +66,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '删除 Channel',
         body: { type: 'object', properties: { id: any('Channel ID') }, required: ['id'] },
@@ -78,6 +81,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getReadAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: 'Channel 列表',
         description: '分页查询 Channel，支持按应用与名称过滤',
@@ -101,6 +105,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getReadAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: 'Channel 详情',
         querystring: { type: 'object', properties: { id: any('Channel ID') }, required: ['id'] },

@@ -16,6 +16,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '创建应用',
         description: '创建一个 Webhook 消费者应用，可用 uid 直接映射业务客户 ID',
@@ -44,6 +45,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存应用',
         description: '更新应用配置，白名单字段之外的属性不会被修改',
@@ -73,6 +75,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '删除应用',
         description: '删除应用及其下所有端点',
@@ -88,6 +91,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getReadAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '应用列表',
         description: '分页查询应用，支持名称模糊搜索与状态过滤',
@@ -114,6 +118,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: getReadAuthenticate(),
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '应用详情',
         description: '按 id 或 uid 查询单个应用',
