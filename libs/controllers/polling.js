@@ -17,6 +17,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '生成 Polling 凭证',
         description: '为 Polling 端点生成唯一 URL 与 API Key（仅此一次明文）',
@@ -33,6 +34,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: 'Polling 端点列表',
         description: '分页查询 kind=polling 的端点',
@@ -55,6 +57,7 @@ module.exports = async (fastify, options) => {
     `${publicPrefix}/polling/:token`,
     {
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: 'Polling 拉取',
         description: 'consumer 凭 token/apiKey/consumerId 拉取消息',
@@ -76,6 +79,7 @@ module.exports = async (fastify, options) => {
     `${publicPrefix}/polling/:token/commit`,
     {
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '提交 Polling offset',
         description: '确认消费成功并提交 offset',
@@ -105,6 +109,7 @@ module.exports = async (fastify, options) => {
     `${publicPrefix}/polling/:token/seek`,
     {
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '回退 Polling offset',
         description: '将 consumer offset 回退到指定位置；区间内已 ack 的 attempt 复位为 pending 以便重放',

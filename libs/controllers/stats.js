@@ -15,6 +15,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '概览统计',
         description: '按 SQL 聚合窗口内消息/投递的当前状态分布，并汇总端点、应用与待处理项',
@@ -38,6 +39,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '单端点健康度',
         description: '按 endpointId 聚合窗口内投递当前状态与成功率（SQL）',

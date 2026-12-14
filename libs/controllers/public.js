@@ -31,6 +31,7 @@ module.exports = async (fastify, options) => {
     `${publicPrefix}/webhook/invoke/:pathToken`,
     {
       schema: {
+        'x-mcp-deny': true,
         tags: ['Webhook-公共入口'],
         summary: '接收入站 Webhook',
         description: '外部系统回调入口，验证 Standard Webhooks 签名、按 webhook-id 去重后交给业务 handler'
@@ -45,6 +46,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: ['Webhook-入站'],
         summary: '入站记录列表',
         description: '查询入站 webhook 的接收记录',

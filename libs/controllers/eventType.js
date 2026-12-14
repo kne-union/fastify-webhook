@@ -27,7 +27,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/event-type/create`,
     {
       onRequest: w,
-      schema: { tags: [TAG], summary: '创建事件类型', description: '定义事件类型及其 Schema 与示例', body: { type: 'object', properties: props, required: ['name'] }, response: success('创建成功', eventType) }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '创建事件类型', description: '定义事件类型及其 Schema 与示例', body: { type: 'object', properties: props, required: ['name'] }, response: success('创建成功', eventType) }
     },
     async request => services.eventType.create(auth(request), request.body)
   );
@@ -36,7 +36,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/event-type/save`,
     {
       onRequest: w,
-      schema: { tags: [TAG], summary: '保存事件类型', description: '更新事件类型定义', body: { type: 'object', properties: { id: any('ID'), ...props }, required: ['id'] }, response: success('保存成功', eventType) }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '保存事件类型', description: '更新事件类型定义', body: { type: 'object', properties: { id: any('ID'), ...props }, required: ['id'] }, response: success('保存成功', eventType) }
     },
     async request => services.eventType.save(auth(request), request.body)
   );
@@ -45,7 +45,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/event-type/remove`,
     {
       onRequest: w,
-      schema: { tags: [TAG], summary: '删除事件类型', description: '删除事件类型定义', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '删除事件类型', description: '删除事件类型定义', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
     },
     async request => services.eventType.remove(auth(request), request.body)
   );
@@ -55,6 +55,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '事件类型列表',
         description: '分页查询事件类型',
@@ -70,6 +71,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '复制事件类型到当前租户',
         description: '把全局事件目录复制到当前租户作用域后定制',
@@ -85,6 +87,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '获取事件 Schema',
         description: '按名称获取单个事件类型的 Schema 与示例',
@@ -102,6 +105,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/event-type/catalog`,
     {
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '公开事件目录',
         description: '公开可访问的事件目录，按 featureFlags 过滤可见事件',
@@ -117,6 +121,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '导入 OpenAPI',
         description: '从 OpenAPI 3.1 文档的 webhooks / x-webhooks 段导入事件类型',
@@ -132,6 +137,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '生成类型化客户端',
         description: '基于事件 Schema 生成 TypeScript 类型定义代码',

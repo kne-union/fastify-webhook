@@ -16,7 +16,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/ingest/providers`,
     {
       onRequest: r,
-      schema: { tags: [TAG], summary: '支持的 Provider 列表', description: '列出全部可配置的 Ingest Provider 类型' }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '支持的 Provider 列表', description: '列出全部可配置的 Ingest Provider 类型' }
     },
     async () => ({ providers: services.ingest.listProviders() })
   );
@@ -26,6 +26,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '创建 Ingest Source',
         description: '创建 Source 并生成 ingestUrl 与初始 token',
@@ -45,6 +46,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存 Ingest Source',
         description: '更新 Source 配置',
@@ -59,7 +61,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/ingest/source/remove`,
     {
       onRequest: w,
-      schema: { tags: [TAG], summary: '删除 Ingest Source', description: '删除 Source 及全部 token', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '删除 Ingest Source', description: '删除 Source 及全部 token', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
     },
     async request => services.ingest.remove(auth(request), request.body)
   );
@@ -69,6 +71,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: 'Ingest Source 列表',
         description: '分页查询 Source',
@@ -91,6 +94,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '轮换 Ingest token',
         description: '旧 token 保留 24 小时，期间双 token 并存',
@@ -106,6 +110,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '失效 Ingest token',
         description: '使指定版本 token 立即失效',
@@ -120,7 +125,7 @@ module.exports = async (fastify, options) => {
   fastify.all(
     `${publicPrefix}/ingest/api/v1/source/:sourceId/in/:token/*`,
     {
-      schema: { tags: [TAG], summary: '接收 Provider 回调', description: '校验 Provider 签名后转成标准 Message 进入投递链' }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '接收 Provider 回调', description: '校验 Provider 签名后转成标准 Message 进入投递链' }
     },
     async request => {
       const pathSegments = request.params['*'] ? request.params['*'].split('/').filter(Boolean) : [];
@@ -137,7 +142,7 @@ module.exports = async (fastify, options) => {
   fastify.all(
     `${publicPrefix}/ingest/api/v1/source/:sourceId/in/:token`,
     {
-      schema: { tags: [TAG], summary: '接收 Provider 回调（无 trailing path）', description: '无 trailing path 的 Provider 回调入口' }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '接收 Provider 回调（无 trailing path）', description: '无 trailing path 的 Provider 回调入口' }
     },
     async request => {
       return services.ingest.receive(request, request.reply, {

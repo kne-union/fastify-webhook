@@ -15,6 +15,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '生成 Portal magic link',
         description: '生成一次性 magic link，客户无需账号即可管理端点',
@@ -34,6 +35,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '失效 Portal 会话',
         description: '按 sessionId 或应用批量失效会话',
@@ -47,7 +49,7 @@ module.exports = async (fastify, options) => {
   fastify.get(
     `${options.prefix}/authentication/portal-session`,
     {
-      schema: { tags: [TAG], summary: '校验 Portal 会话', description: '用 magic link token 换取会话上下文', querystring: { type: 'object', properties: { token: { type: 'string', description: 'magic link token' } }, required: ['token'] } }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '校验 Portal 会话', description: '用 magic link token 换取会话上下文', querystring: { type: 'object', properties: { token: { type: 'string', description: 'magic link token' } }, required: ['token'] } }
     },
     async request => services.appPortal.verifySession(request.query.token)
   );

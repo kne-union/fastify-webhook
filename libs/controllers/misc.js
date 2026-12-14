@@ -18,6 +18,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG_TRANSFORM],
         summary: '保存变换脚本',
         description: '在沙箱中运行 JavaScript handler 修改请求',
@@ -32,7 +33,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/transformation/get`,
     {
       onRequest: r,
-      schema: { tags: [TAG_TRANSFORM], summary: '获取变换脚本', description: '按端点获取变换脚本配置', querystring: { type: 'object', properties: { endpointId: any('端点 ID') }, required: ['endpointId'] } }
+      schema: { 'x-mcp-deny': true, tags: [TAG_TRANSFORM], summary: '获取变换脚本', description: '按端点获取变换脚本配置', querystring: { type: 'object', properties: { endpointId: any('端点 ID') }, required: ['endpointId'] } }
     },
     async request => services.transform.get(auth(request), request.query)
   );
@@ -42,6 +43,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG_TRANSFORM],
         summary: '测试变换脚本',
         description: '用示例输入在沙箱中执行脚本，返回变换结果',
@@ -59,7 +61,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/scheduler/tick`,
     {
       onRequest: w,
-      schema: { tags: [TAG_OPS], summary: '手动触发重试调度', description: '扫描并执行所有到期的重试任务', response: success('执行完成', { type: 'object', additionalProperties: true }) }
+      schema: { 'x-mcp-deny': true, tags: [TAG_OPS], summary: '手动触发重试调度', description: '扫描并执行所有到期的重试任务', response: success('执行完成', { type: 'object', additionalProperties: true }) }
     },
     async () => services.scheduler.tick()
   );
@@ -69,7 +71,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/retention/cleanup`,
     {
       onRequest: w,
-      schema: { tags: [TAG_OPS], summary: '手动执行保留清理', description: '清理超出保留期的 payload、过期幂等键与会话', response: success('清理完成', { type: 'object', additionalProperties: true }) }
+      schema: { 'x-mcp-deny': true, tags: [TAG_OPS], summary: '手动执行保留清理', description: '清理超出保留期的 payload、过期幂等键与会话', response: success('清理完成', { type: 'object', additionalProperties: true }) }
     },
     async () => services.retention.cleanup()
   );
@@ -80,6 +82,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG_OPS],
         summary: '创建环境',
         description: '创建顶层隔离环境（写入当前租户）',
@@ -94,7 +97,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/environment/list`,
     {
       onRequest: r,
-      schema: { tags: [TAG_OPS], summary: '环境列表', description: '查询当前租户下的环境' }
+      schema: { 'x-mcp-deny': true, tags: [TAG_OPS], summary: '环境列表', description: '查询当前租户下的环境' }
     },
     async request => {
       const result = await services.environment.list(auth(request));
@@ -108,6 +111,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG_OPS],
         summary: '保存环境设置',
         description: '更新当前租户下环境的名称、区域、外部 ID 与 settings',
@@ -132,7 +136,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/environment/remove`,
     {
       onRequest: w,
-      schema: { tags: [TAG_OPS], summary: '删除环境', description: '硬删除当前租户下的环境；若仍有应用绑定则拒绝', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
+      schema: { 'x-mcp-deny': true, tags: [TAG_OPS], summary: '删除环境', description: '硬删除当前租户下的环境；若仍有应用绑定则拒绝', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
     },
     async request => services.environment.remove(auth(request), request.body)
   );
@@ -142,6 +146,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG_OPS],
         summary: '导出环境快照',
         description: '导出环境下应用/端点/变换/channels；端点密钥仅占位 ***',
@@ -157,6 +162,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG_OPS],
         summary: '导入环境快照',
         description: '按 uid/name 创建或 upsert；新建端点重新生成密钥并在响应中一次性返回；dryRun 只报告计划',

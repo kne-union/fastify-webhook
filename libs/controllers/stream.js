@@ -16,6 +16,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '创建 Stream',
         description: '创建事件流',
@@ -31,6 +32,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存 Stream',
         description: '更新 Stream 配置',
@@ -45,7 +47,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/stream/remove`,
     {
       onRequest: w,
-      schema: { tags: [TAG], summary: '删除 Stream', description: '删除 Stream 及其 Sink 与事件', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '删除 Stream', description: '删除 Stream 及其 Sink 与事件', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
     },
     async request => services.stream.removeStream(auth(request), request.body)
   );
@@ -54,7 +56,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/stream/list`,
     {
       onRequest: r,
-      schema: { tags: [TAG], summary: 'Stream 列表', description: '分页查询 Stream', querystring: { type: 'object', properties: { currentPage: { type: 'number' }, perPage: { type: 'number' } } } }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: 'Stream 列表', description: '分页查询 Stream', querystring: { type: 'object', properties: { currentPage: { type: 'number' }, perPage: { type: 'number' } } } }
     },
     async request => services.stream.listStreams(auth(request), request.query)
   );
@@ -64,6 +66,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '创建 Sink',
         description: '创建目标 Sink（S3/SQS/Snowflake/BigQuery/RabbitMQ/Datadog/ClickHouse/EventBridge/Azure Blob/GCS）',
@@ -92,6 +95,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存 Sink',
         description: '更新 Sink 配置',
@@ -111,6 +115,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存 Sink 请求头',
         description: '仅更新 config.headers；默认 merge',
@@ -135,6 +140,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存 Sink 变换',
         description: '仅更新 transformation',
@@ -157,7 +163,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/stream/:streamId/sink/remove`,
     {
       onRequest: w,
-      schema: { tags: [TAG], summary: '删除 Sink', description: '删除 Sink', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '删除 Sink', description: '删除 Sink', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
     },
     async request => services.stream.removeSink(auth(request), Object.assign({}, request.body, { streamId: request.params.streamId }))
   );
@@ -166,7 +172,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/stream/:streamId/sink/list`,
     {
       onRequest: r,
-      schema: { tags: [TAG], summary: 'Sink 列表', description: '查询 Stream 下的 Sink（含完整 config / transformation）', params: { type: 'object', properties: { streamId: any('Stream ID') } } }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: 'Sink 列表', description: '查询 Stream 下的 Sink（含完整 config / transformation）', params: { type: 'object', properties: { streamId: any('Stream ID') } } }
     },
     async request => {
       const rows = await services.stream.listSinks(auth(request), request.params);
@@ -179,6 +185,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: 'Sink 详情',
         description: '按 ID 查询 Sink（含完整 config / transformation）',
@@ -195,6 +202,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '写入 Stream 事件',
         description: '批量写入事件并按 Sink 配置分发',

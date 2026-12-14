@@ -11,7 +11,7 @@ module.exports = async (fastify, options) => {
   fastify.post(
     `${publicPrefix}/play/token/generate`,
     {
-      schema: { tags: [TAG], summary: '生成调试 token', description: '生成一个调试 URL token' }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '生成调试 token', description: '生成一个调试 URL token' }
     },
     async () => services.play.generate()
   );
@@ -20,6 +20,7 @@ module.exports = async (fastify, options) => {
     `${publicPrefix}/play/configure`,
     {
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '配置调试行为',
         description: '设置强制状态码、随机失败率、回显与签名密钥',
@@ -32,7 +33,7 @@ module.exports = async (fastify, options) => {
   fastify.all(
     `${publicPrefix}/play/in/:token`,
     {
-      schema: { tags: [TAG], summary: '调试接收端', description: '接收任意请求，按配置返回状态码并记录历史' }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '调试接收端', description: '接收任意请求，按配置返回状态码并记录历史' }
     },
     async (request, reply) => services.play.inbound(request.params.token, request, reply)
   );
@@ -40,7 +41,7 @@ module.exports = async (fastify, options) => {
   fastify.get(
     `${publicPrefix}/play/history/:token`,
     {
-      schema: { tags: [TAG], summary: '查询调试历史', description: '按 iterator 分页查询接收到的请求历史', querystring: { type: 'object', properties: { iterator: { type: 'number' }, limit: { type: 'number' } } } }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '查询调试历史', description: '按 iterator 分页查询接收到的请求历史', querystring: { type: 'object', properties: { iterator: { type: 'number' }, limit: { type: 'number' } } } }
     },
     async request => services.play.history(request.params.token, request.query)
   );
@@ -48,7 +49,7 @@ module.exports = async (fastify, options) => {
   fastify.delete(
     `${publicPrefix}/play/history/:token`,
     {
-      schema: { tags: [TAG], summary: '清空调试历史', description: '清空指定 token 的请求历史' }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '清空调试历史', description: '清空指定 token 的请求历史' }
     },
     async request => services.play.clearHistory(request.params.token)
   );

@@ -16,6 +16,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '发送消息',
         description: '创建消息并按事件类型/channels 扇出到匹配端点；支持 Idempotency-Key 幂等',
@@ -53,6 +54,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '批量发送消息',
         description: '一次请求创建多条消息',
@@ -68,6 +70,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '消息列表',
         description: '分页查询消息',
@@ -86,6 +89,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '消息详情',
         description: '按 id / uid / eventId 查询消息',
@@ -101,6 +105,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '清除单条消息载荷',
         description: '将指定消息的 payload / rawBody 置空（合规清除）',
@@ -116,6 +121,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '批量清除消息载荷',
         description: '按消息 ID 列表清除 payload / rawBody',
@@ -131,6 +137,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '按应用清除消息载荷',
         description: '清除指定应用下消息的 payload / rawBody，可带时间窗',

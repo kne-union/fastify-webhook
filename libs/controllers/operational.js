@@ -16,6 +16,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '订阅运营 webhook',
         description: '订阅 endpoint.disabled / message.attempt.exhausted 等运营事件',
@@ -40,7 +41,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/operational-webhook/list`,
     {
       onRequest: r,
-      schema: { tags: [TAG], summary: '运营 webhook 订阅列表', description: '查询当前租户的运营事件订阅' }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '运营 webhook 订阅列表', description: '查询当前租户的运营事件订阅' }
     },
     async request => {
       const rows = await services.operational.list(auth(request));
@@ -53,6 +54,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: r,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '运营 webhook 详情',
         description: '按 ID 查询订阅（密钥脱敏）',
@@ -68,6 +70,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存运营 webhook',
         description: '更新 URL / 事件 / 状态 / headers',
@@ -93,6 +96,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '删除运营 webhook',
         description: '删除订阅',
@@ -108,6 +112,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '轮换运营 webhook 密钥',
         description: '返回新明文密钥（仅此一次）',
@@ -123,6 +128,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '保存运营 webhook headers',
         description: '仅更新出站 headers；默认 merge',

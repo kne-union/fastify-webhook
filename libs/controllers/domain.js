@@ -16,6 +16,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '创建自定义域名',
         description: '为 ingest / portal / catalog / polling / mcp 服务配置自定义域名',
@@ -31,6 +32,7 @@ module.exports = async (fastify, options) => {
     {
       onRequest: w,
       schema: {
+        'x-mcp-deny': true,
         tags: [TAG],
         summary: '验证自定义域名',
         description: '验证 CNAME 是否指向目标地址，验证通过后签发 TLS 证书',
@@ -45,7 +47,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/custom-domain/list`,
     {
       onRequest: r,
-      schema: { tags: [TAG], summary: '自定义域名列表', description: '分页查询自定义域名', querystring: { type: 'object', properties: { currentPage: { type: 'number' }, perPage: { type: 'number' } } } }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '自定义域名列表', description: '分页查询自定义域名', querystring: { type: 'object', properties: { currentPage: { type: 'number' }, perPage: { type: 'number' } } } }
     },
     async request => services.customDomain.list(auth(request), request.query)
   );
@@ -54,7 +56,7 @@ module.exports = async (fastify, options) => {
     `${options.prefix}/custom-domain/remove`,
     {
       onRequest: w,
-      schema: { tags: [TAG], summary: '删除自定义域名', description: '删除域名配置', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
+      schema: { 'x-mcp-deny': true, tags: [TAG], summary: '删除自定义域名', description: '删除域名配置', body: { type: 'object', properties: { id: any('ID') }, required: ['id'] }, response: empty() }
     },
     async request => services.customDomain.remove(auth(request), request.body)
   );
