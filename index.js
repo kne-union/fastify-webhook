@@ -1,4 +1,5 @@
 const fp = require('fastify-plugin');
+const fs = require('node:fs');
 const path = require('node:path');
 
 module.exports = fp(
@@ -49,29 +50,8 @@ module.exports = fp(
       });
     }
 
-    // 业务层大量 throw new Error('xxx 不存在')，默认会被当成 500。
-    // 统一按语义归一化状态码，5xx 不回显内部信息（细节只进日志）。
-    // 注意：本包经 fastify-plugin 提升封装，setErrorHandler 会作用到宿主；
-    // 非 webhook 前缀请求必须交回 previous，避免整站 5xx 日志都打成「webhook 服务内部错误」。
-    const { resolveErrorStatus, serializeError, matchWebhookPath } = require('./libs/utils/error');
-    const previousErrorHandler = fastify.errorHandler;
-    const webhookPrefixes = [options.prefix, options.publicPrefix];
-    fastify.setErrorHandler((error, request, reply) => {
-      if (!matchWebhookPath(request.url, webhookPrefixes)) {
-        if (typeof previousErrorHandler === 'function') {
-          return previousErrorHandler(error, request, reply);
-        }
-        throw error;
-      }
-      const statusCode = resolveErrorStatus(error);
-      if (statusCode >= 500) {
-        request.log.error({ err: error }, 'webhook 服务内部错误');
-      }
-      reply.code(statusCode).send(serializeError(error, statusCode));
-    });
-
-    // helpers 先注册：为 services 提供 context
-    fastify.register(require('@kne/fastify-namespace'), {
+    // helpers / services 先注册到宿主命名空间（本包经 fp 提升封装，装饰器需对外可见）
+    await fastify.register(require('@kne/fastify-namespace'), {
       name: options.name,
       options,
       modules: [
@@ -83,9 +63,32 @@ module.exports = fp(
         ],
         ['utils', path.resolve(__dirname, './libs/utils/index.js')],
         ['context', path.resolve(__dirname, './libs/helpers/context.js')],
-        ['services', path.resolve(__dirname, './libs/services')],
-        ['controllers', path.resolve(__dirname, './libs/controllers')]
+        ['services', path.resolve(__dirname, './libs/services')]
       ]
+    });
+
+    // HTTP 路由单独封装：在此作用域内 setErrorHandler，不影响宿主其它路由。
+    // 控制器不再使用 fastify-plugin，避免路由被再次抬升到宿主导致 errorHandler 形同全局。
+    await fastify.register(async function webhookHttpScope(scope) {
+      const { resolveErrorStatus, serializeError } = require('./libs/utils/error');
+      scope.setErrorHandler((error, request, reply) => {
+        const statusCode = resolveErrorStatus(error);
+        if (statusCode >= 500) {
+          request.log.error({ err: error }, 'webhook 服务内部错误');
+        }
+        reply.code(statusCode).send(serializeError(error, statusCode));
+      });
+
+      const controllersDir = path.resolve(__dirname, './libs/controllers');
+      const controllerFiles = fs
+        .readdirSync(controllersDir)
+        .filter(name => name.endsWith('.js') && !name.startsWith('_'))
+        .sort();
+      // 直接调用而非 scope.register(..., options)：options.prefix 会被 Fastify 当成封装前缀，
+      // 与控制器内 `${options.prefix}/...` 叠成双前缀。
+      for (const file of controllerFiles) {
+        await require(path.join(controllersDir, file))(scope, options);
+      }
     });
   },
   { name: 'fastify-webhook' }

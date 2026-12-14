@@ -2,7 +2,7 @@
 
 const { expect } = require('chai');
 const { buildApp } = require('../helpers/app');
-const { resolveErrorStatus, serializeError, matchWebhookPath } = require('../../libs/utils/error');
+const { resolveErrorStatus, serializeError } = require('../../libs/utils/error');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -35,16 +35,6 @@ describe('错误归一化与限流维度', () => {
     it('未知异常仍然是 500', () => {
       expect(resolveErrorStatus(new Error('socket hang up'))).to.equal(500);
       expect(resolveErrorStatus(undefined)).to.equal(500);
-    });
-  });
-
-  describe('matchWebhookPath', () => {
-    it('仅匹配 webhook 前缀路径', () => {
-      expect(matchWebhookPath('/api/v1/webhook/apps', ['/api/v1/webhook'])).to.equal(true);
-      expect(matchWebhookPath('/api/v1/webhook?x=1', ['/api/v1/webhook'])).to.equal(true);
-      expect(matchWebhookPath('/api/v1/webhook', ['/api/v1/webhook'])).to.equal(true);
-      expect(matchWebhookPath('/api/v1/tenant/employee/list', ['/api/v1/webhook'])).to.equal(false);
-      expect(matchWebhookPath('/api/v1/webhook-other', ['/api/v1/webhook'])).to.equal(false);
     });
   });
 
@@ -119,7 +109,7 @@ describe('错误归一化与限流维度', () => {
       fastify.webhook.services.message.create = original;
     });
 
-    it('非 webhook 路径交回宿主 errorHandler，不误报 webhook 内部错误', async () => {
+    it('错误处理仅封装在 webhook 路由，不覆盖宿主 errorHandler', async () => {
       const Fastify = require('fastify');
       fastify = Fastify({ logger: false });
       let hostHandlerCalled = false;
@@ -145,10 +135,26 @@ describe('错误归一化与限流维度', () => {
         throw new Error('business boom');
       });
       await fastify.ready();
-      const response = await fastify.inject({ method: 'GET', url: '/api/v1/tenant/boom' });
+      await fastify.sequelize.instance.sync({ force: true });
+
+      const hostResponse = await fastify.inject({ method: 'GET', url: '/api/v1/tenant/boom' });
       expect(hostHandlerCalled).to.equal(true);
-      expect(response.statusCode).to.equal(503);
-      expect(JSON.parse(response.body)).to.deep.equal({ from: 'host', message: 'business boom' });
+      expect(hostResponse.statusCode).to.equal(503);
+      expect(JSON.parse(hostResponse.body)).to.deep.equal({ from: 'host', message: 'business boom' });
+
+      const original = fastify.webhook.services.message.create;
+      fastify.webhook.services.message.create = async () => {
+        throw new Error('connect ECONNREFUSED 10.0.0.8:5432');
+      };
+      const webhookResponse = await fastify.inject({
+        method: 'POST',
+        url: '/api/v1/webhook/message/create',
+        payload: { applicationId: '1', type: 'user.created' }
+      });
+      expect(webhookResponse.statusCode).to.equal(500);
+      expect(webhookResponse.body).to.not.contain('ECONNREFUSED');
+      expect(JSON.parse(webhookResponse.body).from).to.equal(undefined);
+      fastify.webhook.services.message.create = original;
     });
   });
 

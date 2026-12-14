@@ -1,11 +1,10 @@
 'use strict';
 
-const fp = require('fastify-plugin');
 const { str, success } = require('../schema/response');
 
 const TAG = 'Webhook-调试器';
 
-module.exports = fp(async (fastify, options) => {
+module.exports = async (fastify, options) => {
   const { services } = fastify[options.name];
   const publicPrefix = options.publicPrefix || '/api/v1/webhook';
 
@@ -53,4 +52,4 @@ module.exports = fp(async (fastify, options) => {
     },
     async request => services.play.clearHistory(request.params.token)
   );
-});
+};
